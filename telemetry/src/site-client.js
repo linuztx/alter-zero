@@ -117,14 +117,15 @@ export const SITE_SCRIPT = `(() => {
     return node('div', 'block line', node('span', 'accent', parts[0]), dim(parts[1]), node('b', '', parts[2]), node('span', 'accent', parts[3]), dim(parts[4]));
   };
 
-  const hint = ({ kind, multiple, comment }) => ({
-    note: ['Enter to close', comment && 'Tab to reply'],
-    yes_no: ['y or n to answer', comment && 'Tab to comment', 'Esc to skip'],
-    poll: multiple
-      ? ['Enter to send', 'Space to choose', comment && 'Tab to comment', 'Esc to skip']
-      : ['Enter to send', '↑/↓ to navigate', comment && 'Tab to comment', 'Esc to skip'],
-    text: ['Enter to send', 'Shift+Enter for a new line', 'Esc to skip'],
-  })[kind].filter(Boolean).join(' · ');
+  const hint = ({ kind, multiple, comment, link }) => {
+    const extras = [comment && (kind === 'note' ? 'Tab to reply' : 'Tab to comment'), link && 'c to copy link'];
+    return ({
+      note: ['Enter to close', ...extras],
+      yes_no: ['y or n to answer', ...extras, 'Esc to skip'],
+      poll: ['Enter to send', multiple ? 'Space to choose' : '↑/↓ to navigate', ...extras, 'Esc to skip'],
+      text: ['Enter to send', 'Shift+Enter for a new line', 'Esc to skip'],
+    })[kind].filter(Boolean).join(' · ');
+  };
 
   const draw = (target, said) => {
     const asks = said.kind !== 'note';
@@ -139,7 +140,6 @@ export const SITE_SCRIPT = `(() => {
     const picks = choices.map(([key, label], i) => node('div', i ? 'pick' : 'pick here',
       node('span', '', i ? ' ' : '❯'), dim(key), node('b', '', (said.multiple && said.kind === 'poll' ? '[ ] ' : '') + label)));
     const from = (asks ? 'A question from the' : 'From the') + ' Alter Zero team' + (said.closes_on ? ' · closes ' + day(said.closes_on) : '');
-    const sends = asks || said.comment;
     target.replaceChildren(
       line(title, asks, columns),
       node('hr'),
@@ -148,7 +148,7 @@ export const SITE_SCRIPT = `(() => {
       ...(said.link ? [node('div', 'block', node('span', 'address', said.link))] : []),
       ...(picks.length ? [node('div', 'block', ...picks)] : []),
       ...(said.kind === 'text' ? [node('div', 'block', node('span', 'accent', '❯ '), node('span', 'caret', ' '))] : []),
-      ...(sends ? [node('div', 'block', dim('Sent with your answer: your country, Linux (Ubuntu 24.04), x86_64 and version 0.26.0. No name, no install id.'))] : []),
+      ...(asks ? [node('div', 'block', dim('Sent with your answer: your country, Linux (Ubuntu 24.04), x86_64 and version 0.26.0. No name, no install id.'))] : []),
       node('div', 'block', dim(hint(said))),
       node('hr'),
     );

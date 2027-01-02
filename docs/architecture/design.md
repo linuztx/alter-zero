@@ -335,7 +335,7 @@ release before replacing the running copy and its short name in place
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
   `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/recap`, `/model`, `/effort`, `/fork`, `/worktree`, `/cd`, `/login`, `/logout`, `/settings`,
-  `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
+  `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/announcements`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
   commands at a time over a dim `(n/total)` counter in the names' column — which
@@ -2485,3 +2485,6 @@ stream for their own reasons).
   collector without such a lookup records `ZZ`. The default endpoint is a
   constant that must match the deployed worker's URL, so a renamed worker or
   a fork pings nothing until `telemetry::DEFAULT_ENDPOINT` is changed.
+- **Announcements** (`docs/distribution/announcements.md`) reach only installs
+  with telemetry on, within a day of being written, and report no more than the
+  answers people choose to send: how many saw one is an estimate from the pings.

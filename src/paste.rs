@@ -83,6 +83,18 @@ impl PasteBurst {
 /// `LARGE_PASTE_CHAR_THRESHOLD`.
 pub const LARGE_PASTE_CHAR_THRESHOLD: usize = 1000;
 
+/// `pasted` as a field can show it: every line ending a `\n` (iTerm2 sends
+/// CRs), and any control character a space, which would be in the text and
+/// nowhere on screen. A tab stays one: a Makefile or Go code reads as it was
+/// copied, and the field draws the tab (`textarea`).
+#[must_use]
+pub fn plain_paste(pasted: &str) -> String {
+    pasted
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), " ")
+}
+
 /// The placeholder string for a paste of `char_count` characters, disambiguated
 /// against the placeholders already pending in `existing` (a slice of
 /// `(placeholder, real_text)` pairs). A port of codex's
@@ -374,6 +386,11 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    #[test]
+    fn a_plain_paste_keeps_only_what_a_field_can_show() {
+        assert_eq!(plain_paste("a\r\nb\rc\n\td\u{7}e"), "a\nb\nc\n\td e");
+    }
 
     // ===== the model-facing image paths (docs/input/image-paste.md) =====
 

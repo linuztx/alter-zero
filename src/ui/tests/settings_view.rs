@@ -55,6 +55,7 @@ fn unavailable_app() -> App {
         terminal_title: false,
         telemetry: false,
         update_check: false,
+        announcements: false,
     });
     app
 }
@@ -187,7 +188,7 @@ fn the_whole_page_describes_the_highlighted_setting_beside_the_list() {
             "    Animate mascot       ✔ on",
             "    Thread title         ✔ on",
             "    Terminal title         thread + project",
-            "    (1/27)",
+            "    (1/28)",
             "",
             "  ↑/↓ to navigate · ←/→ or Enter/Space to change · Esc to close",
             rule.as_str(),
@@ -212,7 +213,7 @@ fn a_narrow_page_describes_it_under_five_rows_of_the_list() {
             "    Verbose output       ◯ off",
             "    Show images          ✔ on",
             "    Image width            120",
-            "    (1/27)",
+            "    (1/28)",
             "",
             "  Hide thinking",
             "   on (default)   off",

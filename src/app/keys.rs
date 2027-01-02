@@ -103,6 +103,11 @@ impl App {
         if self.view == View::Conversation && self.discord_page.is_some() {
             return self.on_key_discord_page(key);
         }
+        // …and the `/announcements` page, whose field takes text of its own.
+        // See `docs/distribution/announcements.md`.
+        if self.view == View::Conversation && self.announcements_page.is_some() {
+            return self.on_key_announcements(key);
+        }
         // …and the read-only `/export` page, the `/donate` page's sibling.
         // See `docs/slash-commands/export.md`.
         if self.view == View::Conversation && self.export_picker.is_some() {

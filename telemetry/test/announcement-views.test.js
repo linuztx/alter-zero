@@ -120,16 +120,22 @@ test('the preview follows what is typed, in the words the app uses', () => {
     '● Alter Zero asks: Next?  /announcements to answer', 'Next?A question from the Alter Zero team · closes Jan 9', 'Pick.', 'https://example.com/',
     '❯1.Voice 2.Vim 3.Something else, in my own words',
     'Sent with your answer: your country, Linux (Ubuntu 24.04), x86_64 and version 0.26.0. No name, no install id.',
-    'Enter to send · ↑/↓ to navigate · Esc to skip',
+    'Enter to send · ↑/↓ to navigate · c to copy link · Esc to skip',
   ]);
+  type('link', '');
   elements.multiple.checked = true;
   elements.comment.checked = true;
   type('title', 'Next?');
-  assert.match(blocks()[4], /^❯1\.\[ \] Voice/);
+  assert.match(blocks()[3], /^❯1\.\[ \] Voice/);
   assert.equal(blocks().at(-1), 'Enter to send · Space to choose · Tab to comment · Esc to skip');
+  kind('note');
+  assert.equal(blocks().at(-1), 'Enter to close · Tab to reply');
+  assert.ok(!preview.textContent.includes('Sent with'), 'a note sends nothing until a reply is written');
+  type('link', 'https://example.com/');
+  assert.equal(blocks().at(-1), 'Enter to close · Tab to reply · c to copy link');
   kind('yes_no');
   assert.equal(blocks()[4], '❯yYes nNo');
-  assert.equal(blocks().at(-1), 'y or n to answer · Tab to comment · Esc to skip');
+  assert.equal(blocks().at(-1), 'y or n to answer · Tab to comment · c to copy link · Esc to skip');
   kind('text');
   assert.equal(blocks()[4], '❯  ');
   assert.equal(blocks().at(-1), 'Enter to send · Shift+Enter for a new line · Esc to skip');

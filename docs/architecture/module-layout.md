@@ -31,6 +31,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
 | `src/json_text.rs` | `JsonText`: JSON kept as its text, which every copy shares, and built as a `Value` only while it is read (`docs/performance/memory.md` *An MCP server's tools*). |
 | `src/columns.rs` | `cols`, the terminal columns a string is painted into, and `expand_tabs`, a tab as it is drawn (`docs/rendering/table-streaming.md` *What is measured is what is painted*). |
+| `src/announcements.rs` | Announcements, pure: the collector's feed and the gate what it says passes through, `announcements.json` and the one `Change` applied to it, and the whole body of an answer (`docs/distribution/announcements.md`). |
 | `src/goal.rs` | The conversation goal, its status, usage and continuation prompt (`docs/slash-commands/goal.md`). |
 | `src/llm/device.rs` | Shared OAuth device-code grant, secure links, polling and cancellation for xAI and Meta Muse (`docs/providers/xai.md`, `docs/providers/meta.md`). |
 | `src/llm/goal.rs` | The main agent's goal tool definitions and requests to the session (`docs/slash-commands/goal.md`). |
@@ -104,6 +105,7 @@ widened for the split.
 | `donate.rs` | The donation-address catalog and the read-only `/donate` page's state (`docs/slash-commands/donate.md`). |
 | `sponsor.rs` | The sponsor catalog and the read-only `/sponsor` page's state (`docs/slash-commands/sponsor.md`). |
 | `discord.rs` | The Discord invite, the read-only `/discord` page's state, and its keys (`docs/slash-commands/discord.md`). |
+| `announcements.rs` | What the maintainer has to say: when its line may stand over the box, the `/announcements` page's state and keys, and the answers on their way (`docs/distribution/announcements.md`). |
 | `export.rs` | The `/export` page's state, its two targets, and the `conversation-YYYY-MM-DD-HHMMSS.txt` file name (`docs/slash-commands/export.md`). |
 | `archive.rs` | The `/archive` confirmation's state, its two answers and key grammar, the notices, and the wipe once the loop has moved the file (`docs/sessions/archive.md`). |
 | `worktree.rs` | The `/worktree` page's state: its screens, the menu's choices and a checkout's actions with what stops each, the key map, the git runs it asks the loop for and their answers, each matched to its round, and the switch it ends in (`docs/sessions/worktree.md`). |
@@ -166,6 +168,7 @@ widened for the split.
 | `donate_view.rs` | The read-only `/donate` page — a gradient title over each address's labelled rounded box (`docs/slash-commands/donate.md`). |
 | `sponsor_view.rs` | The read-only `/sponsor` page — `/donate`'s frame over the sponsor link and the contact address (`docs/slash-commands/sponsor.md`). |
 | `discord_view.rs` | The read-only `/discord` page — `/sponsor`'s frame over the one invite (`docs/slash-commands/discord.md`). |
+| `announcements_view.rs` | An announcement's line in the toast's seat, and the `/announcements` page: `/archive`'s frame, with the question modal's checkboxes, `✔` and field (`docs/distribution/announcements.md`). |
 | `export_view.rs` | The read-only `/export` page — two target rows over the highlighted one's description — and `export_text`, the transcript as plain text (`docs/slash-commands/export.md`). |
 | `archive_view.rs` | The `/archive` confirmation — the question, the warning derived from the turn state, the two answers over the highlighted one's description (`docs/sessions/archive.md`). |
 | `goal_view.rs` | The goal replacement and resume confirmations (`docs/slash-commands/goal.md`). |
@@ -240,7 +243,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `commit.rs` | Scrollback commits — the one place invariant 4 is enforced — and the toast. |
 | `models.rs` | `ModelSession`: the backend and every knob that selects it, plus the `/model`, Ctrl+T and probe arms (`docs/llm/llm.md`) — and the `/model` fetches still out (its `FetchLedger`), each answer kept as it settles, a `/login` save retiring the fetch its key replaced (`docs/llm/model-cache.md`). |
 | `login.rs` | The `/logout` flow and the boundary half of `/login`: opening it, running a subscription's sign-in — a device code or a browser PKCE flow, per provider — and persisting what it mints (`docs/providers/copilot.md`, `docs/providers/chatgpt.md`). |
-| `config.rs` | Reading the environment: providers, keys, the per-directory `/model` selections and `/settings` knobs (`docs/config/per-directory-state.md`), permission rules, the per-user `telemetry.json` (`docs/distribution/telemetry.md`), `update.json` (`docs/distribution/update.md`) and `tips.json` (`docs/screen/tips.md`), the `/model` picker's kept listings and which providers a saved variable configures (`docs/llm/model-cache.md`), paths. |
+| `config.rs` | Reading the environment: providers, keys, the per-directory `/model` selections and `/settings` knobs (`docs/config/per-directory-state.md`), permission rules, the per-user `telemetry.json` (`docs/distribution/telemetry.md`), `update.json` (`docs/distribution/update.md`), `announcements.json` (`docs/distribution/announcements.md`) and `tips.json` (`docs/screen/tips.md`), the `/model` picker's kept listings and which providers a saved variable configures (`docs/llm/model-cache.md`), paths. |
 | `settings.rs` | Opening `/settings` and applying each knob the pure core moved: the backend rebuild, the checkpoint store's flip, the project-doc reload, the file write, the toast (`docs/config/settings.md`). |
 | `tree.rs` | The working directory at the checkpoints: the snapshots a session takes, a `/resume`'s reset, and a rewind's on a thread of its own, which whatever touches the files next waits for (`docs/sessions/checkpoint.md`). |
 | `trust.rs` | The startup review's boundary: reading the hooks, project servers and `trust.json` it decides on, building its pages, applying each answer live (`docs/config/config-review.md`). |
@@ -260,6 +263,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `donate.rs` | Applying a `/donate` copy: the clipboard write + the toast (`docs/slash-commands/donate.md`). |
 | `sponsor.rs` | Applying a `/sponsor` copy: the clipboard write + the toast (`docs/slash-commands/sponsor.md`). |
 | `discord.rs` | Applying a `/discord` copy: the clipboard write + the toast (`docs/slash-commands/discord.md`). |
+| `announcements.rs` | The day's look at the collector's feed, `announcements.json` as its one writer, and an answer sent on a worker (`docs/distribution/announcements.md`). |
 | `export.rs` | Applying an `/export` pick: the clipboard write, or the `conversation-….txt` file write off the local clock, + the toast (`docs/slash-commands/export.md`). |
 | `context_usage.rs` | Keeping an open `/context` page live: the backend's tool set (or the viewed agent type's) handed over on the open and at every loop bottom, then the re-count (`docs/context/context-usage.md`). |
 | `secrets.rs` | The `/secrets` page's saves, deletes and copies: the `secrets.json` read-modify-write, the shared store, the reminder sync (`docs/slash-commands/secrets.md`). |

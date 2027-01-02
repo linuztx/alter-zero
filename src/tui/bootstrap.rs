@@ -456,6 +456,8 @@ impl<'t> Session<'t> {
             tokio::sync::mpsc::unbounded_channel::<alter_zero::telemetry::Delivery>();
         // The update check's report channel (docs/distribution/update.md), the same shape.
         let (update_tx, update_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        // …and the announcements' (docs/distribution/announcements.md).
+        let (announcements_tx, announcements_rx) = tokio::sync::mpsc::unbounded_channel();
 
         // The `/settings` knobs (docs/config/settings.md), per working directory
         // (docs/config/per-directory-state.md): this directory's saved entry — else
@@ -474,6 +476,10 @@ impl<'t> Session<'t> {
         // Likewise the Update check row's: update.json's (docs/distribution/update.md).
         settings.update_check =
             config::load_update_file(config::update_json_path().as_deref()).enabled;
+        // …and the Announcements row's: announcements.json's
+        // (docs/distribution/announcements.md).
+        settings.announcements =
+            config::load_announcements_file(config::announcements_json_path().as_deref()).enabled;
         // …and the Show tips row's, with the walk's position beside it
         // (docs/screen/tips.md): tips.json's, per user. The cursor seeds `App` here,
         // so the session's first tip is the one after the last shown anywhere.
@@ -815,6 +821,9 @@ impl<'t> Session<'t> {
             update_rx,
             update_attempted: None,
             update_notice_pending: None,
+            announcements_tx,
+            announcements_rx,
+            announcements_attempted: None,
             builtin_offers: builtin_syncs
                 .iter()
                 .flat_map(|sync| sync.offered.iter().cloned())
@@ -920,6 +929,13 @@ impl<'t> Session<'t> {
         // it asks about runs until it is answered, and the SessionStart
         // fire below stays queued until then.
         let reviewing = session.open_startup_review();
+        // What the maintainer had to say by the last look at it
+        // (docs/distribution/announcements.md), so a line that is due is up
+        // in the first frame — unless the /resume picker has the screen.
+        session.seed_announcements();
+        if !picker {
+            session.raise_announcement();
+        }
         if switched {
             session.paint_landing(landing_toast)?;
         } else {
@@ -952,6 +968,9 @@ impl<'t> Session<'t> {
             // posture: after the first frame, a known newer release announced
             // under the banner at once, the request itself on a detached thread.
             session.start_update_check();
+            // …and the announcements' (docs/distribution/announcements.md),
+            // behind the notice the telemetry above commits.
+            session.start_announcements();
         }
         // The [PROMPT] shortcut (docs/cli/cli.md): the message given on the
         // command line becomes the first turn — after the loaded transcript
@@ -1518,6 +1537,9 @@ impl<'t> Session<'t> {
         // …and the built-in card a bare `--resume` held behind its picker
         // (docs/extensions/builtin-updates.md).
         self.flush_builtin_offers();
+        // …and an announcement's line, over a box at rest and empty
+        // (docs/distribution/announcements.md).
+        self.raise_announcement();
         // Release any permission request dropped without an answer (Esc,
         // `/clear`): the tool thread parked on it would otherwise wait for a
         // decision that is never coming — a cancelled turn's reaps itself, but a

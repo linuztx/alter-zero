@@ -317,7 +317,7 @@ fn text_field(
     let indent = cols(ASK_INDENT) + cols(PERMISSION_MARKER);
     let room = usize::from(width).saturating_sub(indent).max(1);
     let typing = prompt.typing();
-    let (rows, entry) = entry_rows(app, indent, room, max);
+    let (rows, entry) = entry_rows(&app.input, indent, room, max);
     let first = build.lines.len();
     if typing {
         build.marker = Some(first);

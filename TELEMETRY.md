@@ -261,17 +261,72 @@ per platform (`ubuntu 24.04`, `macos 15.3.1`);
 commands. Point your build at it with that variable, or change
 `telemetry::DEFAULT_ENDPOINT` in `src/telemetry.rs`.
 
+## Announcements
+
+Four other requests leave your machine on their own: this one, and
+[the update check](#the-update-check),
+[the automatic recap](#the-automatic-recap) and
+[the prompt suggestion](#the-prompt-suggestion) below.
+
+Now and then the project has something to tell everyone who uses the app, or a
+question for them. It stands on one line above the input box until you have
+dealt with it, and `/announcements` opens it.
+
+**Looking for news sends nothing about you.** Once a day after the first
+frame, once more on the day you update, and when you open `/announcements`,
+the app asks the collector what there is to say:
+
+```
+GET https://alter-zero-telemetry.linuztx.workers.dev/v1/announcements
+User-Agent: alter-zero/0.26.0
+```
+
+**No body, no install id, no query string.** Everyone gets the same reply, and
+your own copy of the app decides which of it is for your system and version, so
+the collector never learns what you were shown, or that you saw it. It goes by
+the notice's rule too: nothing is asked before the notice has appeared.
+
+**An answer is sent only when you give one**, and the page says what goes with
+it before you do. This is all of it:
+
+```json
+{"v":1,"announcement":"k3v9q2m7x1pd","response":"5b0e9a71c2d84f36a1e07b93d5c8f264","choices":[1],"text":"hjkl in the text box","version":"0.26.0","os":"linux","arch":"x86_64","distro":"ubuntu","os_version":"24.04"}
+```
+
+| field | what it is |
+|---|---|
+| `v` | the payload's shape version |
+| `announcement` | which one you answered |
+| `response` | 16 random bytes drawn for this one answer, so sending it again changes it instead of adding another. It is **not** your install id and is never used twice, so your answers can't be tied to each other or to your pings |
+| `choices` | the rows you picked, counted from 0 |
+| `text` | what you typed, and nothing else. The value of a secret stored with `/secrets` is masked before it leaves. Not sent when you typed nothing |
+| `version`, `os`, `arch`, `distro`, `os_version` | the ping's own fields, read the same way |
+
+The collector adds the two-letter country, as it does to a ping. So write
+nothing in an answer that you want kept private: the project reads it. Skipping
+a question, reading news and leaving a line alone send nothing.
+
+| how to turn it off | scope |
+|---|---|
+| **`/settings` → Announcements** | permanent, for your user, in every directory |
+| **`ALTER_ZERO_ANNOUNCEMENTS=0`** | that run (`0`/`false`/`no`/`off`; `=1` turns it on for a run) |
+| **anything that turns Telemetry off** | the app then never contacts the collector at all, so there is nothing to show |
+
+What is kept on your machine is `~/.alter-zero/announcements.json`: the switch,
+the last day it looked, what was live then, and what became of each. On the
+server an answer is a row with the fields above, the country and the time it
+arrived; it goes with its announcement, or after 400 days. The design is
+[`docs/distribution/announcements.md`](docs/distribution/announcements.md), and
+`scripts/smoke.sh` Phase 225 drives it against a local stand-in server.
+
 ## The update check
 
-Three other requests leave your machine on their own: this one, and
-[the automatic recap](#the-automatic-recap) and
-[the prompt suggestion](#the-prompt-suggestion) below. **Once a day**, after the
-first frame, the app asks whether a newer release is out, so it can say so
-under the banner and point you at `alter-zero update` (or, for an npm
-install, at `npm install -g @linuztx/alter-zero@latest`). It is a separate
-feature with a separate switch, described in [`docs/distribution/update.md`](docs/distribution/update.md),
-and it belongs in this document because the document promises to be the
-complete list.
+**Once a day**, after the first frame, the app asks whether a newer release is
+out, so it can say so under the banner and point you at `alter-zero update`
+(or, for an npm install, at `npm install -g @linuztx/alter-zero@latest`). It is
+a separate feature with a separate switch, described in
+[`docs/distribution/update.md`](docs/distribution/update.md), and it belongs in
+this document because the document promises to be the complete list.
 
 The whole request is one `HEAD` of the repository's releases page —
 

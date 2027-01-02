@@ -796,7 +796,7 @@ fn other_rows(
     let number = ask_row_number(question, AskRow::Other);
     let style = row_style(selected);
     if prompt.input_mode == AskInput::Other {
-        let (rows, entry) = entry_rows(app, content_col(), room, max);
+        let (rows, entry) = entry_rows(&app.input, content_col(), room, max);
         let continuation = " ".repeat(content_col());
         let lines = rows
             .into_iter()
@@ -837,11 +837,11 @@ fn other_rows(
     (vec![Line::from(spans)], None)
 }
 
-/// The live entry field's text, set `indent` columns in with `room` columns
-/// to itself: at most `max` rows of it, and where its caret stands among
-/// them.
+/// `text` in a live entry field — the modals' is the composer, a page has its
+/// own — set `indent` columns in with `room` columns to itself: at most `max`
+/// rows of it, and where its caret stands among them.
 pub(super) fn entry_rows(
-    app: &App,
+    text: &TextArea,
     indent: usize,
     room: usize,
     max: usize,
@@ -850,7 +850,7 @@ pub(super) fn entry_rows(
     let FieldRows {
         rows,
         caret: (row, col),
-    } = field_rows(&app.input, width, max);
+    } = field_rows(text, width, max);
     let entry = Entry {
         caret: (row, indent + col),
         rows: rows.len(),
@@ -1053,7 +1053,7 @@ fn notes_rows(
     };
     if prompt.input_mode == AskInput::Notes {
         let indent = panel_x + cols(ASK_NOTES_LABEL);
-        let (rows, field) = entry_rows(app, indent, notes_room, max);
+        let (rows, field) = entry_rows(&app.input, indent, notes_room, max);
         *entry = Some(field.below(lines.len()));
         let continuation = " ".repeat(indent);
         for (i, text) in rows.into_iter().enumerate() {

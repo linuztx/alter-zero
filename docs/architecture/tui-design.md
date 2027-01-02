@@ -136,7 +136,7 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | --- | --- | --- |
 | `❯` | where you are: the composer's prompt and a user's message, a search line, the highlighted row of a page with no search line; one per page | `PROMPT`, `USER_BULLET`, `MODEL_PROMPT`, `HOOKS_MARKER`, `PERMISSION_MARKER` |
 | `→` | the highlighted row under a `❯` search line, and in a band | `MODEL_MARKER`, `MENU_MARKER` |
-| `●` | a cell's bullet, coloured by what it is: reply, system, error, tool state | `AI_BULLET`, `SYSTEM_BULLET`, `ERROR_BULLET`, `TOOL_BULLET` |
+| `●` | a cell's bullet, coloured by what it is: reply, system (an announcement's line too), error, tool state | `AI_BULLET`, `SYSTEM_BULLET`, `ERROR_BULLET`, `TOOL_BULLET` |
 | `⎿` | a result or detail hung under a header or the status line | `TOOL_RESULT_PREFIX`, `TIP_LABEL` |
 | `…` | cut, or still under way (`Running…`); one character, never `...` | `TOOL_HEADER_ELLIPSIS`, `TOOL_MORE_PREFIX` |
 | `·` | between facts on one row, spaced | `FOOTER_SEPARATOR` |
@@ -210,7 +210,7 @@ composer's place.
 
   → Hide thinking        ✔ on              the window: `→` under the `❯`
     Verbose output       ◯ off
-    (1/27)                                 the counter, under the names
+    (1/28)                                 the counter, under the names
 
   Hide thinking                            the highlighted row's detail
    on (default)   off
@@ -277,34 +277,32 @@ composer's place.
   window, counter, detail and hint. Typing filters, and the empty field says
   by what, dim (`Search by name or description`). `/settings` and `/plugins`
   group rows under bold headings; `/settings` lists a row's values, the one in
-  force on a chip, over what it does. `/model` aligns dim provider tags four
-  spaces past the longest visible id, narrows that gap before cutting an id in
-  the middle, and keeps its capability facts whole as the window shrinks.
+  force on a chip, over what it does. `/model` aligns its dim provider tags
+  past the longest visible id (`docs/llm/llm.md`).
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
   `/worktree`, the ↓ manager, `/login`'s questions: no search line, the `❯`
   on the highlighted row, short answer lists numbered (`1. Yes`).
-  `/mcp` follows the selected server by name; removing or replacing it
-  clears any sign-in form and returns to the list. Server reviews name
-  the source. Personal changes start unchecked: Space selects, Enter
-  enables at once, and with none selected only `Disable all`, for this
-  directory, takes Enter.
+  `/mcp` follows the selected server by name (`docs/extensions/mcp.md`). A
+  review names its sources, and one opened mid-session starts unchecked
+  (`docs/config/config-review.md`).
 - **Boxed pages** — `/donate`, `/sponsor`, `/discord`: a `♥` and the title, a
   dim blurb, numbered rows each over its value in a rounded box, the
   highlighted box in the accent, a caution only where a mistake can't be
   undone; copying keeps the page open, with a toast.
+- **Announcements** — `/announcements`: the maintainer's news or question in
+  the confirmations' frame, answered with `y`/`n`, a numbered row or the ask
+  modal's field. What goes with an answer stands dim above the hint; `✔` marks
+  the one given.
 - **Info pages** — `/context`, `/usage`: read-only, usable mid-turn;
   freshness reads `updated 3m ago` or `refreshing…`.
 - **Confirmations** — `/archive`, `/logout`, `/goal`'s replacement and resume
   pages and `/worktree`'s removal ask the question in the title, `/secrets`'
   delete in the hint's row. A dim line below states the change or objective.
   The safe answer comes first, highlighted, so Enter right away changes
-  nothing. A paused goal offers `Leave paused`; a stalled or usage-limited one
-  names the reason beside the objective and offers `Leave stopped`.
+  nothing (`Leave paused`, `docs/slash-commands/goal.md`).
 - **Forms** — `/login`'s key and server pages, `/secrets`' form, `/mcp`'s
   client form: a field per row, introduced by what it asks for; a secret is
   masked in the builder, never at paint time; a failure stays on the page.
-  A redirect or a web page answering Meta Muse's device sign-in is an error
-  naming the host to check, never quoting the body.
 - **A question is not a list**: two or three rows asking *how*
   (`Select login method`) are a menu under a picker's header, each answer's
   state in a column.
@@ -332,9 +330,10 @@ composer's place.
   overflow slots (`model_view::compact_page_with_header`), then the header,
   then the `compact_page` ladder (`COMPACT_RUNGS`) down to the search line
   alone — or, on a page with no search line, its title in that seat.
-  `/hooks`, `/mcp`, `/export`, `/archive` and goal replacement
-  flow without shedding; the ↓ manager's details shrink their output box
-  first, and a page that ticks holds its height while it flows.
+  `/hooks`, `/mcp`, `/export`, `/archive`, `/announcements` (past a poll's
+  window) and goal replacement flow without shedding; the ↓ manager's details
+  shrink their output box first, and a page that ticks holds its height while
+  it flows.
 - A page that opens on the first frame (the startup review, the
   open-elsewhere notice, the goal resume prompt) never flows — a purge
   rebuild then would wipe the terminal's own scrollback — so it sheds.
@@ -348,7 +347,7 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 
 | dialect | shape | where |
 | --- | --- | --- |
-| spoken | dim `{Key} to {verb}` joined by ` · ` with `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/model`, `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the goal editor, the startup review, the ↓ manager, `/login`'s forms, `/plugins` |
+| spoken | dim `{Key} to {verb}` joined by ` · ` with `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/model`, `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the goal editor, the startup review, the ↓ manager, `/login`'s forms, `/plugins`, `/announcements` |
 | terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists, questions and waits, `/logout`, the boxed pages, `/secrets`, `/export`, `/archive`, the goal confirmations, `/worktree`, `/context`, `/usage` |
 | keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
 | pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
@@ -406,11 +405,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   the system notice's accent `●` and a bold heading. `Goal set` and
   `Goal updated` hang the literal objective below it in the `⎿`
   gutter. `Goal paused`, `Goal resumed` and `Goal cleared` each take
-  one line. The footer alone follows the live state. Ctrl+O pins the
-  heading above a long objective and shows the `goal_update` block verbatim
-  under a dim `Goal instructions`. The opening `user_goal` is Ctrl+D's. A
-  recap's words are dim italic, its `Next:` in the accent
-  (`docs/slash-commands/recap.md`).
+  one line. The footer alone follows the live state. A recap's words are dim
+  italic, its `Next:` in the accent (`docs/slash-commands/recap.md`).
 - **Tool cells** (`ui::tool_header_lines`) show bold `● Name(args)` over
   `⎿` results. The bullet is dim for `⎿ Waiting…`, blinks while running,
   then green or red. Cap headers at `TOOL_HEADER_MAX_ROWS` with `…`. Count,
@@ -422,10 +418,9 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Live cells settle into facts**. A running command's tail waits 150 ms, as
   do, with **Verbose output** off, the timer and **Hide thinking**'s block.
   `● Thinking…` → dim, bullet-less `Thought for 5s · 1.5k tokens`,
-  `● Reading 2 files…` → `Read 2 files`, `● Loading prompt from Notes…` →
-  `Loaded prompt · 12 lines`, `● Recapping… (1s)` → `● Recap · 4s`, the
-  times dim. A slow `/cd` has one: `CD_LIVE`. A turn ends on `✻ Hatched for
-  12s · 11:14 PM` (`docs/rendering/thinking-stream.md`,
+  `● Reading 2 files…` → `Read 2 files`, `● Recapping… (1s)` →
+  `● Recap · 4s`, the times dim. A slow `/cd` has one: `CD_LIVE`. A turn ends
+  on `✻ Hatched for 12s · 11:14 PM` (`docs/rendering/thinking-stream.md`,
   `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block
@@ -453,6 +448,11 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   softened red for a failure, cleared by time. It confirms or refuses, never
   asks or enters `history`; nothing is refused silently
   (`docs/screen/toast.md`).
+- **An announcement's line** has the toast's seat, and a toast covers it: the
+  accent `●`, who speaks dim, the title bold, its command in the accent. It
+  takes no key, arrives only over an idle, empty box, hides under a turn or a
+  page, and goes once dealt with or after three days
+  (`docs/distribution/announcements.md`).
 - **The empty box** shows the suggested message, dim, wrapped:
   Tab takes it, typing hides it (`docs/input/prompt-suggestion.md`).
 - **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
@@ -465,14 +465,12 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   full (`docs/input/slash-skills.md`), and runs the rest. `$` lists skills in
   its columns. The band names a typed prompt's arguments: ↑/↓ take the caret, and
   `→`, to each (`docs/extensions/mcp-prompts.md`).
-- **Goal controls** share that band. Tab on `/goal` fills `/goal ` and lists
-  `clear`, `edit`, `pause`, `resume`. ↑/↓ and Ctrl+P/N wrap,
-  Tab completes the first word in place, Esc hides them until the next edit.
-  Enter submits the draft as typed. `@` and `$` mentions come first. In a
+- **Goal controls** share that band: `/goal ` lists `clear`, `edit`, `pause`,
+  `resume`, Tab completes the word in place, and Enter submits the draft as
+  typed (`docs/slash-commands/goal.md`). `@` and `$` mentions come first. In a
   goal turn the `?` grid labels Esc and Ctrl+C `to interrupt`.
 - **Edit goal** is the multiline composer, its label in the title's place and
-  its hint in the model row. Enter saves, Ctrl+J starts a line, Esc or Ctrl+C
-  cancels.
+  its keys in the model row.
 - **The footer**: two rows, each led by its mark in its name's colour. The
   model row: `◆` and the model in the accent, its thinking and speed modes in
   purple (a paused speed dim), its provider dim in parentheses, `· N shells`,
@@ -481,11 +479,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   in the link blue and the cwd's name bold in it, its folders, ` ⎇ ` and the
   branch dim, as in the banner; pinned right the permission mode, warming with
   its autonomy, behind `⏵⏵`. A mark is never cut, nor the mode: the provider
-  goes first, then the counts, the bar; the path and branch share a row
-  (`docs/screen/footer.md`). A goal's dim status goes before the mode; a
-  narrow row sheds its parentheses, then all of it.
-- A clipped command in a collapsed group makes room before its `…` for
-  the clock and line count or the result (`docs/tools/tool-groups.md`).
+  goes first, then the counts, the bar; the path and branch share a row. A
+  goal's dim status sits before the mode (`docs/screen/footer.md`).
+- A clipped command in a collapsed group makes room before its `…` for its
+  clock, its line count or its result (`docs/tools/tool-groups.md`).
 - A running tool's delayed Ctrl+B hint is dim, on its last preview row, left
   out where it would grow the cell or cut its clock
   (`docs/tools/background.md`).
@@ -549,6 +546,7 @@ A new page adds its row.
 
 | module | page | family, built from | hint | doc |
 | --- | --- | --- | --- | --- |
+| `announcements_view` | `/announcements` | question, `archive_view`, and `ask_view`'s rows and field | spoken | `docs/distribution/announcements.md` |
 | `archive_view` | `/archive` | confirmation, `export_view` | terse | `docs/sessions/archive.md` |
 | `ask_view` | ask modal | modal, `permission_view` | keyed | `docs/tools/ask.md` |
 | `background_view` | ↓ manager | menu (the first) | spoken | `docs/tools/background.md` |
@@ -564,7 +562,7 @@ A new page adds its row.
 | `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
 | `goal_view` | `/goal` | confirmations, `archive_view`, and the composer | terse, editor spoken | `docs/slash-commands/goal.md` |
 | `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
-| `login_view` | `/login`, `/logout` | `skills_view` pickers, `archive_view` questions, forms, waits | terse, forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md`, `docs/providers/logout.md` |
+| `login_view` | `/login`, `/logout` | `skills_view` pickers, `archive_view` questions, forms, waits | terse, forms spoken | `docs/providers/chatgpt.md`, `docs/providers/logout.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
 | `mcp_view` | `/mcp` | menu, `hooks_view` | spoken | `docs/extensions/mcp.md` |
 | `model_view` | `/model` | picker (the first) | spoken | `docs/llm/model-cache.md` |

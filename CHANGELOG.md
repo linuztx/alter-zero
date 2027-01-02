@@ -24,6 +24,15 @@ release heading when a version is cut.
   request, on ChatGPT models too.
   [Use a faster speed tier](docs/guides/connecting-models.md#use-a-faster-speed-tier)
 
+- **News and questions from the Alter Zero team.** Now and then a line above
+  the input box says there is news or a question for you, and `/announcements`
+  opens it: press **y** or **n**, pick from a list, or type a reply. An answer
+  goes with your country, your system and the app's version, without your name
+  or the install id, and the page says so before you send it. Skipping one
+  sends nothing. Turn them off with **Announcements** in `/settings`; with
+  telemetry off there are none.
+  [Answer the Alter Zero team's questions](docs/guides/everyday-use.md#answer-the-alter-zero-teams-questions)
+
 ### Fixed
 
 - **A resumed conversation keeps its speed.** A `/fast` switch was left out of

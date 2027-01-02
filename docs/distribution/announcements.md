@@ -8,7 +8,7 @@ use it without asking who they are: there is no account, no address book and
 no mailing list, and there still isn't one after this.
 
 The client is `src/announcements.rs` (the pure half: the feed, the record of
-what was shown, the answer), `src/app/announcements.rs` and
+what became of each, the answer), `src/app/announcements.rs` and
 `src/ui/announcements_view.rs` (the line and the page) and
 `src/tui/announcements.rs` (the requests and the file). The server is the
 telemetry collector's (`docs/distribution/telemetry.md`): the same Worker and
@@ -41,7 +41,7 @@ shows wrong, so a kind a client doesn't know is skipped rather than guessed.
 ### The line
 
 ```
-  ● The Alter Zero team asks: What should we build next?  /announcements to answer
+  ● Alter Zero asks: What should we build next?  /announcements to answer
 ───────────────────────────────────────────────────────────────────────────────────
 ❯
 ───────────────────────────────────────────────────────────────────────────────────
@@ -52,17 +52,19 @@ toast covers it for its seconds, so neither ever moves the box for the other.
 It never takes a key. When the terminal is narrow it gives up who is asking,
 then ` to answer`, then the end of the title, in that order; the command stays.
 
-It is up only over the composer itself, while nothing runs: a turn's strip, a
-page and an overlay all put it away. And it **arrives** only where it can't
-surprise a hand that is typing: with the first frame, out of the file, or at
-a moment when the app is idle and the box is empty. Once up it stays while the
-user types, since a row that came and went with the draft would move the box
-on every first letter.
+It is up only over the composer itself, while nothing runs: a turn, a page and
+an overlay all put it away. And it **arrives** only where it can't surprise a
+hand that is typing (`App::raise_announcement`, asked before the first frame
+and at every loop bottom): out of the file with the first frame, or when the
+app is idle and the box is empty. Once up it stays while the user types, since
+a row that came and went with the draft would move the box on every first
+letter. A note is `Alter Zero says: … /announcements to read`.
 
 It goes for good once the announcement is answered, skipped or read, when the
 maintainer closes it, or after **three different days** on which it was up
 (`SHOWN_DAYS_MAX`): someone who has seen it on three days and not opened it
-has answered. `/announcements` still opens it while it is live.
+has answered. A session left open counts each new day it is still up.
+`/announcements` still opens it while it is live.
 
 ### The page
 
@@ -79,18 +81,45 @@ has answered. `/announcements` still opens it while it is live.
     4. Something else, in my own words
 
   Sent with your answer: your country, Linux (Ubuntu 24.04),
-  x86_64 and version 0.13.0. No name, no install id.
+  x86_64 and version 0.26.0. No name, no install id.
 
   Enter to send · ↑/↓ to navigate · Esc to skip
 ──────────────────────────────────────────────────────────────
 ```
 
+| keys | do |
+| --- | --- |
+| `y` `n`, or a digit | answer at once; where several answers can go together a digit ticks one |
+| ↑/↓, then Enter | pick a row and send it (they wrap; Home and End jump) |
+| Space | tick the row, where several can go together |
+| Tab | open and leave the field for a comment or a reply |
+| any letter on *something else* | start writing it |
+| Enter in a field | send; Shift+Enter and Ctrl+J start a new line |
+| ←/→ | go through the others, also from a field with nothing in it |
+| `c` | copy the link |
+| Esc | leave the field; else skip a question, or put a note away as read |
+| Ctrl+C | close the page and leave it waiting |
+
 What is sent is on the page, in the words of this machine, before anything is
-sent. Sending says `Sending…`; a failure stays on the page with the words kept
-and Enter to try again; a success closes the page with a toast, or moves on to
-the next waiting one. Esc skips: nothing is sent, and the line is gone. With
-none waiting the command opens the last one again with the answer that was
-given, and sending from there **changes** that answer rather than adding one.
+sent; on a note it appears once a reply is begun, since reading one sends
+nothing. While an answer goes the page says `Sending…`, and it can be left. A
+failure stays on the page with the words kept (`Couldn't send it: the server
+answered 500`) and Enter tries again; whoever has left hears of it in a toast.
+A success says `Answer sent — thank you` and goes on to the next one that
+waits, past the end to those that were passed over, or closes the page.
+
+Several are counted in the title's dim row, `2 of 3`, and they **keep their
+places** while the page is open. News comes last in the row, and the one on
+the page stays as it is even if it is closed meanwhile, so no key that answers
+a question is ever one frame away from answering another
+(`App::set_announcements`).
+
+What was picked and written but not sent is there when the page opens again,
+for as long as the session runs. With nothing waiting the command opens the
+newest again with the answer that was given marked `✔`, and sending from there
+**changes** that answer rather than adding one. A stored secret's value typed
+into an answer is masked before it leaves, as it is in a message
+(`docs/slash-commands/secrets.md`).
 
 Opening the page also asks the collector for news, so the maintainer can read
 their own announcement a second after writing it; that is a request the user
@@ -105,8 +134,10 @@ Once per UTC day, and once more after an update, on a detached worker after the
 first frame, like the ping and the update check — and **only behind the
 telemetry notice**: no install contacts the collector for announcements before
 it has been told that it will. A turn start that opens a new day checks again,
-for the session left open for a week. A headless run never does; it has no
-screen to show one on.
+for the session left open for a week. Only an answer is written down as the
+day's check, so a launch without a network leaves it to the next one; within a
+session it is one try a day. A headless run never asks; it has no screen to
+show one on.
 
 The request is a plain `GET` with the `alter-zero/{version}` user agent: no
 install id, no system, no version in the query. The answer is the same for
@@ -128,12 +159,19 @@ forbids it, as Telemetry's own does.
 
 `{config_home}/announcements.json`: the switch, the last day and version that
 checked, the live announcements as last received (so a launch can show the
-line on its first frame), and one record per announcement: how many days it
-was shown, whether it was answered, skipped or read, and for an answer its
-random **response id** with what was sent. The response id is drawn for that
-one announcement and is never the install id, so two answers by one person
-can't be tied together, nor to their pings; it exists so that changing an
-answer changes it.
+line on its first frame), and one record per announcement: the days its line
+was up, whether it was answered, skipped or read, and for an answer its random
+**response id** with what was sent. The response id is drawn for that one
+announcement and is never the install id, so two answers by one person can't
+be tied together, nor to their pings; it exists so that changing an answer
+changes it. It is written before the answer is sent, so a try whose reply was
+lost is sent again as the same answer.
+
+What becomes of an announcement is one `Change`. `App` applies it to the copy
+it draws from and hands it to the boundary, which applies the same one to the
+file as it is at that moment, so two sessions that deal with two announcements
+both stay dealt with, and what the other session did shows here. A record
+outlives its announcement: one that is closed and reopened isn't asked twice.
 
 ### Untrusted text
 
@@ -209,7 +247,7 @@ scope, and the feed's `GET` is limited because it reads the database.
 ## The answer on the wire
 
 ```json
-{"v":1,"announcement":"k3v9q2m7x1pd","response":"5b0e…32 hex…","choices":[1],"text":"hjkl in the text box","version":"0.13.0","os":"linux","arch":"x86_64","distro":"ubuntu","os_version":"24.04"}
+{"v":1,"announcement":"k3v9q2m7x1pd","response":"5b0e…32 hex…","choices":[1],"text":"hjkl in the text box","version":"0.26.0","os":"linux","arch":"x86_64","distro":"ubuntu","os_version":"24.04"}
 ```
 
 `choices` are the answers' positions from 0; one past the last is *something
@@ -222,6 +260,9 @@ size) stay out of an answer, where a small group could be singled out by them.
 
 `cd telemetry && node --test` covers the routes, the SQL against a real SQLite,
 the sign-in and the pages; `cargo test --lib announcements` the pure half, the
-keys and the rendering. `scripts/smoke.sh 232` runs the app against a local
-stand-in collector: the line, an answer and what was sent, a skip, and a run
-with telemetry off that contacts nothing.
+keys and the rendering. `scripts/smoke.sh 225` runs the app against a local
+stand-in collector: the line, each kind answered and what was sent, a refused
+answer sent again, a skip, and the runs with telemetry off that contact
+nothing. To try it by hand, run the website on this machine
+(`telemetry/README.md` *Trying it locally*) and point the app at it
+with `ALTER_ZERO_TELEMETRY_URL`.

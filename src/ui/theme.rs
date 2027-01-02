@@ -2309,6 +2309,80 @@ pub(super) const DISCORD_NOTE: &str = "invite to the community server";
 /// navigate, so it names no arrows.
 pub(super) const DISCORD_HINT: &str = "enter/c copy invite link  esc close";
 
+// --- Announcements (docs/distribution/announcements.md): the line in the
+// toast's seat and the /announcements page. The pages' frame and title dress,
+// the /archive page's `❯` answers, the ask modal's checkboxes and its `✔`.
+// The website draws both as their writer types (telemetry/src/site-client.js),
+// so a word changed here is changed there. ---
+
+/// What follows the app's name on the line: who is talking, and whether an
+/// answer is wanted.
+pub(super) const ANNOUNCE_ASKS: &str = " asks: ";
+pub(super) const ANNOUNCE_SAYS: &str = " says: ";
+
+/// The line's end: the command in the accent, as a hint's key is, and what
+/// it is for.
+pub(super) const ANNOUNCE_COMMAND: &str = "/announcements";
+pub(super) const ANNOUNCE_COMMAND_GAP: &str = "  ";
+pub(super) const ANNOUNCE_TO_ANSWER: &str = " to answer";
+pub(super) const ANNOUNCE_TO_READ: &str = " to read";
+
+/// The dim row under the title, the app's name between its halves: `A
+/// question from the Alter Zero team · closes Jan 9`.
+pub(super) const ANNOUNCE_FROM_ASKING: &str = "A question from the ";
+pub(super) const ANNOUNCE_FROM_TELLING: &str = "From the ";
+pub(super) const ANNOUNCE_FROM_TEAM: &str = " team";
+pub(super) const ANNOUNCE_CLOSES: &str = "closes ";
+
+/// A yes or no's rows, named by the letter that answers.
+pub(super) const ANNOUNCE_YES_NO_KEYS: [&str; 2] = ["y  ", "n  "];
+
+/// The last row of a poll that takes an answer of the user's own.
+pub(super) const ANNOUNCE_OTHER_LABEL: &str = "Something else, in my own words";
+
+/// What the empty field is for, dim: the answer itself, words beside one, or
+/// a reply to a note.
+pub(super) const ANNOUNCE_ANSWER_PLACEHOLDER: &str = "Type your answer";
+pub(super) const ANNOUNCE_COMMENT_PLACEHOLDER: &str = "Add a comment";
+pub(super) const ANNOUNCE_REPLY_PLACEHOLDER: &str = "Type your reply";
+
+/// The most rows the field takes before it scrolls.
+pub(super) const ANNOUNCE_FIELD_MAX_ROWS: usize = 6;
+
+/// What an answer sends besides itself, around the system, the architecture
+/// and the version this machine would name. It is on the page before anything
+/// is sent, and it is all there is (`TELEMETRY.md` *Announcements*).
+pub(super) const ANNOUNCE_SENT_WITH: &str = "Sent with your answer: your country, ";
+pub(super) const ANNOUNCE_SENT_WITH_REPLY: &str = "Sent with your reply: your country, ";
+pub(super) const ANNOUNCE_NOT_SENT: &str = "No name, no install id.";
+/// After it once an answer was given.
+pub(super) const ANNOUNCE_SENT_AGAIN: &str = " Sending again changes your answer.";
+
+/// The answer is on its way.
+pub(super) const ANNOUNCE_SENDING: &str = "Sending…";
+
+/// The page with nothing on it: its title, and what it is waiting for.
+pub(super) const ANNOUNCE_TITLE: &str = "Announcements";
+pub(super) const ANNOUNCE_CHECKING: &str = "Checking for announcements…";
+pub(super) const ANNOUNCE_NONE: &str = "No announcements";
+pub(super) const ANNOUNCE_CHECK_FAILED: &str = "Couldn't check for announcements";
+
+/// The hint's clauses, a modal's words in the spoken dialect
+/// (`Enter to select · ↑/↓ to navigate · Esc to cancel`).
+pub(super) const ANNOUNCE_HINT_SEND: &str = "Enter to send";
+pub(super) const ANNOUNCE_HINT_READ: &str = "Enter to close";
+pub(super) const ANNOUNCE_HINT_LETTERS: &str = "y or n to answer";
+pub(super) const ANNOUNCE_HINT_MOVE: &str = "↑/↓ to navigate";
+pub(super) const ANNOUNCE_HINT_TICK: &str = "Space to choose";
+pub(super) const ANNOUNCE_HINT_COMMENT: &str = "Tab to comment";
+pub(super) const ANNOUNCE_HINT_REPLY: &str = "Tab to reply";
+pub(super) const ANNOUNCE_HINT_LINK: &str = "c to copy link";
+pub(super) const ANNOUNCE_HINT_OTHERS: &str = "←/→ for the others";
+pub(super) const ANNOUNCE_HINT_NEWLINE: &str = "Shift+Enter for a new line";
+pub(super) const ANNOUNCE_HINT_SKIP: &str = "Esc to skip";
+pub(super) const ANNOUNCE_HINT_CLOSE: &str = "Esc to close";
+pub(super) const ANNOUNCE_HINT_BACK: &str = "Esc to go back";
+
 // --- the open-elsewhere notice (docs/sessions/session-lock.md): the page in
 // the composer's seat while the conversation on screen is another
 // alter-zero's — codex's read-only card in the house frame. The title's

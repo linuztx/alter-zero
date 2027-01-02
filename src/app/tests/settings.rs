@@ -176,6 +176,7 @@ fn changing_an_unavailable_setting_says_why_it_cannot_instead() {
         terminal_title: true,
         telemetry: true,
         update_check: true,
+        announcements: true,
     });
     type_query(&mut app, "checkpoint");
     let row = app.highlighted_setting().unwrap();

@@ -52,7 +52,8 @@ dismisses an earlier goal refusal, such as the notice that no goal is set.
 
 In Ctrl+O, the heading stays visible when scrolling inside a long
 objective. The dim `Goal instructions` entry shows what the model received
-after a change. Only an edit has the bold `Goal updated` heading.
+after a change, the `goal_update` block word for word; the opening
+`user_goal` is in Ctrl+D. Only an edit has the bold `Goal updated` heading.
 
 ## Changes
 
@@ -182,7 +183,9 @@ state, so the model never reads a paused or cleared goal as active, nor
 an edited one as its old objective. Rewinding to a goal cell
 recalls it as `/goal {objective}`. An interactive resume without a
 startup prompt offers to continue paused, stalled and usage-limited
-goals. Declining preserves the reason for stopping. A new conversation
+goals. Its first answer leaves things as they are: `Leave paused`, or
+`Leave stopped` for a stalled or usage-limited goal, whose reason stands
+beside the objective. Declining preserves that reason. A new conversation
 starts without a goal. Read-only, headless and child sessions
 cannot start automatic goal turns. See `docs/sessions/resume.md`.
 

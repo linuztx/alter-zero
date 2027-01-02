@@ -283,6 +283,26 @@ and **Enter** to answer, **Tab** to move between questions, or pick
 nobody answers times out after 10 minutes; change that with **Ask timeout** in
 `/settings`.
 
+## Answer the Alter Zero team's questions
+
+Once in a while a line above the composer says that the people who make Alter
+Zero have news or a question for you, such as
+`● Alter Zero asks: What should we build next?  /announcements to answer`. It
+waits there while you work, takes no keys, and shows on three different days at
+most.
+
+`/announcements` opens it. Press **y** or **n**, pick an answer with its number
+or with **↑/↓** and **Enter**, or type a reply; **Tab** adds a comment where
+there is room for one. **Esc** skips a question, and **Ctrl+C** leaves it for
+later. Open `/announcements` again to change an answer while the question is
+open.
+
+An answer goes to the Alter Zero team with your country, your system and the
+app's version, and without your name or the install id; the page says so before
+you send it. Skipping sends nothing. To see no announcements at all, turn
+**Announcements** off in `/settings`. They are off as well whenever
+[telemetry](configuration.md#telemetry) is.
+
 ## Follow its progress
 
 While a turn runs, the status line above the composer shows how long it has

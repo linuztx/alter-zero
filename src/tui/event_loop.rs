@@ -1,16 +1,16 @@
 //! The async event loop: a `select!` over every source that can wake the app.
 //!
-//! Twenty-three sources fan onto one thread — terminal input, coalesced draw
+//! Twenty-four sources fan onto one thread — terminal input, coalesced draw
 //! ticks, the streamed reply, `@` file-search results, finished Ctrl+V
 //! clipboard reads, the git review's workers, the `/login` sign-in worker,
 //! `/usage` reads, the `/plugins` page's jobs, `/model` list fetches, the
 //! startup capability probe, background-shell events, subagent events, MCP
 //! server events, an MCP prompt's text, the background summary's worker, the
 //! conversation's title, its recap, the next message's suggestion, the
-//! telemetry ping's report, the update check's, the rows the render worker
-//! has done, and the `/worktree` page's git runs — and two timers, one for
-//! the next slice of a scrollback being refilled and one for a recap nobody
-//! asked for.
+//! telemetry ping's report, the update check's, the collector's word on the
+//! announcements, the rows the render worker has done, and the `/worktree`
+//! page's git runs — and two timers, one for the next slice of a scrollback
+//! being refilled and one for a recap nobody asked for.
 //!
 //! **Input and a due frame come first, in that order** (`biased`), and every
 //! other source is chosen fairly among the rest ([`next_wake`]'s own
@@ -72,6 +72,7 @@ use alter_zero::thread_title::TitleAnswer;
 
 use super::Session;
 use super::actions::Flow;
+use super::announcements::AnnouncementEvent;
 use super::cd::{Directories, Reached};
 use super::diff::DiffResult;
 use super::plugins::PluginResult;
@@ -213,6 +214,7 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                 tree: session.tree_reset.as_mut().map(|reset| &mut reset.answer),
                 telemetry: &mut session.telemetry_rx,
                 update: &mut session.update_rx,
+                announcements: &mut session.announcements_rx,
                 rendered: &mut session.rendered_rx,
                 rendered_open: session.render_worker.is_some(),
                 worktree: &mut session.worktree_rx,
@@ -298,6 +300,9 @@ enum Wake {
     Telemetry(Delivery),
     /// The update check answered (`docs/distribution/update.md`).
     Update(String),
+    /// The collector's announcements, or its word on an answer
+    /// (`docs/distribution/announcements.md`).
+    Announcements(AnnouncementEvent),
     /// Rows rendered off this thread, for the Ctrl+O transcript or for the
     /// scrollback above a rebuilt screen — or `None`: the worker is gone,
     /// which only a render that panicked does
@@ -344,6 +349,7 @@ struct Sources<'a> {
     tree: Option<&'a mut UnboundedReceiver<bool>>,
     telemetry: &'a mut UnboundedReceiver<Delivery>,
     update: &'a mut UnboundedReceiver<String>,
+    announcements: &'a mut UnboundedReceiver<AnnouncementEvent>,
     rendered: &'a mut UnboundedReceiver<Rendered>,
     /// Whether a render worker was started at all — a headless session has
     /// none, and its closed channel is nobody's news.
@@ -381,6 +387,7 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         Some(reset) = next_answer(sources.tree) => Wake::Tree(reset),
         Some(delivered) = sources.telemetry.recv() => Wake::Telemetry(delivered),
         Some(latest) = sources.update.recv() => Wake::Update(latest),
+        Some(event) = sources.announcements.recv() => Wake::Announcements(event),
         // No `Some(…)` pattern: this channel closing is itself the event.
         rows = sources.rendered.recv(), if sources.rendered_open => Wake::Rendered(rows),
         Some(result) = sources.worktree.recv() => Wake::Worktree(result),
@@ -422,6 +429,7 @@ impl Session<'_> {
             Wake::Tree(reset) => self.on_tree_reset(reset),
             Wake::Telemetry(delivered) => self.on_telemetry_result(&delivered),
             Wake::Update(latest) => self.on_update_result(&latest),
+            Wake::Announcements(event) => self.on_announcement_event(event),
             Wake::Rendered(Some(rows)) => self.on_rendered(rows),
             // The worker's thread ended, which it does only by panicking in
             // a render: the hook has printed why and put the terminal back,

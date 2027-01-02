@@ -338,6 +338,20 @@ impl Session<'_> {
                 // (docs/slash-commands/discord.md).
             }
             Action::CopyDiscordInvite => self.copy_discord_invite(),
+            // The pure open already happened; the boundary reads the file
+            // again and asks for news (docs/distribution/announcements.md).
+            Action::OpenAnnouncements => self.open_announcements(),
+            Action::CloseAnnouncements => {
+                // The pure close already happened and after_key schedules the
+                // frame.
+            }
+            Action::RecordAnnouncement(change) => self.record_announcement(&change),
+            Action::AnswerAnnouncement {
+                round,
+                id,
+                choices,
+                text,
+            } => self.answer_announcement(round, &id, &choices, &text),
             // The pure open already happened; the boundary reloads the file
             // so a secret another session saved is listed (docs/slash-commands/secrets.md).
             Action::OpenSecretsPage => self.open_secrets_page(),

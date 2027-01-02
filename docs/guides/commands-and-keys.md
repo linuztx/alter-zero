@@ -56,6 +56,7 @@ come last.
 | `/donate` | Support the project with a crypto donation | |
 | `/sponsor` | Sponsor the developer or get in touch | |
 | `/discord` | Join the community on Discord | |
+| `/announcements` | Read and answer what the Alter Zero team asks | [Everyday use](everyday-use.md#answer-the-alter-zero-teams-questions) |
 | `/secrets` | Store credentials the agent uses but never sees | [Permissions and safety](permissions-and-safety.md#give-the-agent-credentials-it-never-sees) |
 | `/quit` | Exit the app | |
 | `/server:prompt` | Run a prompt one of your MCP servers offers, tagged `[MCP]` in the list. Not while a turn runs | [MCP servers](using-mcp-servers.md#run-a-servers-prompts) |

@@ -40,6 +40,7 @@ with. For more than a line about one, read the guide `SKILL.md` names.
 | `/donate` | Support the project with a crypto donation |
 | `/sponsor` | Sponsor the developer or get in touch |
 | `/discord` | Join the community on Discord |
+| `/announcements` | Read and answer what the Alter Zero team asks |
 | `/secrets` | Store credentials the agent uses by placeholder without seeing them |
 | `/quit` | Exit |
 
@@ -143,7 +144,7 @@ wherever `ALTER_ZERO_CONFIG_DIR` points:
 | `checkpoints/` | File snapshots, in directories with checkpoints on |
 | `image-cache/`, `generated_images/` | Pasted and generated images |
 | `model-cache/` | Model lists, kept for an hour; safe to delete |
-| `telemetry.json`, `update.json`, `tips.json` | The telemetry, update check and tips switches, and their state |
+| `telemetry.json`, `update.json`, `announcements.json`, `tips.json` | The telemetry, update check, announcements and tips switches, and their state |
 
 Alter Zero writes no log files. Each session's temporary files go to
 `$TMPDIR/alter-zero-<uid>/`, or `/tmp/alter-zero-<uid>/` when `$TMPDIR` is
@@ -173,7 +174,8 @@ Each applies to the run it is set for and is never saved;
 | `ALTER_ZERO_PERMISSION_MODE` | The permission mode for the run |
 | `ALTER_ZERO_SYSTEM_PROMPT` | Replace the built-in system prompt |
 | `ALTER_ZERO_SKILLS=0` | Run without skills |
-| `ALTER_ZERO_TELEMETRY=0`, `DO_NOT_TRACK=1` | Send no telemetry ping |
+| `ALTER_ZERO_TELEMETRY=0`, `DO_NOT_TRACK=1` | Send no telemetry ping and fetch no announcements |
+| `ALTER_ZERO_ANNOUNCEMENTS=0` | Show no announcements |
 | `ALTER_ZERO_UPDATE_CHECK=0` | Skip the update check |
 | `ALTER_ZERO_THREAD_TITLE=0` | Don't name conversations |
 | `ALTER_ZERO_PROMPT_SUGGESTION=0` | Don't suggest the next message |

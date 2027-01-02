@@ -6,6 +6,10 @@
 //! - [`agents`]      — the model's `Agent` tool: the subagent roster state and
 //!   the registry behind launching, stopping, and chatting with subagents
 //!   (pure state + boundary registry; see `docs/agents/agent-tool.md`).
+//! - [`announcements`] — what the maintainer has to say and the user answers:
+//!   the feed, the per-user `announcements.json`, who an announcement is for
+//!   and the answer on the wire — plus the two requests a worker thread makes
+//!   (see `docs/distribution/announcements.md`).
 //! - [`app`]         — conversation state and the pure key/stream update logic,
 //!   split one module per area (see `docs/architecture/module-layout.md`).
 //! - [`ask`]         — the `AskUserQuestion` tool: the question shapes, the
@@ -183,6 +187,7 @@
 pub const APP_NAME: &str = "Alter Zero";
 
 pub mod agents;
+pub mod announcements;
 pub mod app;
 pub mod ask;
 pub mod background;

@@ -646,8 +646,12 @@ pub(super) fn strip_lines(
     // box's top rule, below the status/queue when a turn streams and directly
     // above the box when idle. Self-clears after a few seconds (the expiry is
     // timed at the boundary). See docs/screen/toast.md.
-    if toast_rows(app) > 0 {
+    // With none up, an announcement's line has the same seat
+    // (docs/distribution/announcements.md).
+    if app.toast().is_some() {
         lines.push(toast_line(app, width));
+    } else if toast_rows(app) > 0 {
+        lines.push(super::announcements_view::announcement_line_row(app, width));
     }
     lines
 }
@@ -1048,6 +1052,17 @@ pub fn render_live_with_preview(
         );
         render_strip_above(strip, buf, app, stream_preview);
         render_discord_page(body, buf, app);
+        return;
+    }
+    // …and the `/announcements` page, the same built-line body. See
+    // `docs/distribution/announcements.md`.
+    if app.announcements_page.is_some() {
+        let [strip, body] = view_split(
+            area,
+            super::announcements_view::announcements_menu_rows(app, area.width, area.height),
+        );
+        render_strip_above(strip, buf, app, stream_preview);
+        render_announcements_page(body, buf, app);
         return;
     }
     // …and the `/secrets` page, the same built-line body — its values

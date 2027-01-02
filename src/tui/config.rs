@@ -1377,6 +1377,53 @@ pub(crate) fn update_check_forbidden_by_env() -> bool {
     alter_zero::update::enabled_by_env(value.as_deref()) == Some(false)
 }
 
+/// The announcements file — `{config_home}/announcements.json`, per user
+/// like `update.json`: the switch, what is live and what became of each
+/// (`docs/distribution/announcements.md`).
+pub(crate) fn announcements_json_path() -> Option<PathBuf> {
+    config_home().map(|dir| dir.join(alter_zero::announcements::ANNOUNCEMENTS_FILE_NAME))
+}
+
+/// Read `announcements.json`. Best-effort like [`load_update_file`]: an
+/// absent, unreadable or corrupt file reads as the defaults (on, nothing
+/// said yet).
+pub(crate) fn load_announcements_file(
+    path: Option<&Path>,
+) -> alter_zero::announcements::AnnouncementsFile {
+    path.and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|text| alter_zero::announcements::AnnouncementsFile::parse(&text))
+        .unwrap_or_default()
+}
+
+/// Change `announcements.json` through `edit`, as a **read-modify-write**
+/// over the file itself — [`update_update_file`]'s twin — so two sessions
+/// answering two announcements both stay answered.
+pub(crate) fn update_announcements_file(
+    path: Option<&Path>,
+    edit: impl FnOnce(&mut alter_zero::announcements::AnnouncementsFile),
+) -> alter_zero::announcements::AnnouncementsFile {
+    let before = load_announcements_file(path);
+    let mut file = before.clone();
+    edit(&mut file);
+    if let Some(path) = path
+        && file != before
+    {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(path, file.to_json());
+    }
+    file
+}
+
+/// Whether the environment **forbids** announcements this run — a falsy
+/// `ALTER_ZERO_ANNOUNCEMENTS`, which makes the `/settings` row unavailable
+/// (the [`update_check_forbidden_by_env`] rule). Whatever forbids telemetry
+/// forbids them too, through the row's own dependence on it.
+pub(crate) fn announcements_forbidden_by_env() -> bool {
+    env_flag_set(alter_zero::announcements::ANNOUNCEMENTS_ENV) == Some(false)
+}
+
 /// The spinner-tips file — `{config_home}/tips.json`, its own per-user file
 /// like `update.json`: the **Show tips** switch and where the walk through
 /// the catalog left off (`docs/screen/tips.md`).
@@ -1559,6 +1606,11 @@ pub(crate) fn apply_setting_overrides(mut settings: SessionSettings) -> SessionS
     // (`docs/distribution/telemetry.md`).
     if let Some(on) = telemetry_env_override() {
         settings.telemetry = on;
+    }
+    // …and the Announcements row, by `ALTER_ZERO_ANNOUNCEMENTS`, over what
+    // `announcements.json` supplied (`docs/distribution/announcements.md`).
+    if let Some(on) = env_flag_set(alter_zero::announcements::ANNOUNCEMENTS_ENV) {
+        settings.announcements = on;
     }
     // The Show tips row: `ALTER_ZERO_TIPS` seeds it for the run over the
     // value `tips.json` supplied, the `ALTER_ZERO_TOOLS` grammar — not a

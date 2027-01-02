@@ -246,6 +246,10 @@ impl Session<'_> {
             // The same two conditions for the update check (`docs/distribution/update.md`).
             update_check: config::update_json_path().is_some()
                 && !config::update_check_forbidden_by_env(),
+            // …and for the announcements, which telemetry's own two gate as
+            // well (`docs/distribution/announcements.md`).
+            announcements: config::announcements_json_path().is_some()
+                && !config::announcements_forbidden_by_env(),
         });
     }
 
@@ -414,6 +418,7 @@ impl Session<'_> {
             // Its twin: update.json, and turning it on runs today's check if
             // none has (docs/distribution/update.md).
             SettingKey::UpdateCheck => self.apply_update_setting(),
+            SettingKey::Announcements => self.apply_announcements_setting(),
             // Per user too: tips.json, beside the walk's position. Nothing to
             // redraw by hand — the next frame reads the row (docs/screen/tips.md).
             SettingKey::Tips => {

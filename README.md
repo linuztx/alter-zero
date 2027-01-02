@@ -341,6 +341,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/donate` | Support the project with a crypto donation |
 | `/sponsor` | Sponsor the developer or get in touch |
 | `/discord` | Join the community on Discord |
+| `/announcements` | [Read and answer what the Alter Zero team asks](docs/guides/everyday-use.md#answer-the-alter-zero-teams-questions) |
 | `/secrets` | Store credentials the agent uses by placeholder, `<secret:NAME>`, without ever seeing the value |
 | `/quit` | Exit the app |
 | `/` and a skill's name | Run that skill: `/web-search what changed in the newest Postgres release?` |

@@ -491,19 +491,23 @@ impl App {
     /// every key, so Ctrl+B does nothing there — and the hint this gates would
     /// be advertising it (`docs/tools/permissions.md`). Nothing is really *running*
     /// while a call waits on the user, either. The ↓ manager band and **every**
-    /// composer-replacing picker (`/model`, `/login`, `/settings`, `/hooks`,
-    /// `/skills`, `/mascot`, `/spinner`, `/theme`, `/donate`, `/sponsor`,
-    /// `/discord`, `/secrets`, `/export`, `/goal`, `/worktree`, `/effort`, `/context`, `/usage`) own every key
+    /// composer-replacing page (`App::page_open`) own every key
     /// the same way, so the running cell they keep visible above themselves
-    /// stays hintless while one is open (`docs/tools/background.md`, `docs/llm/llm.md`,
-    /// `docs/extensions/skills.md`, `docs/screen/mascot.md`, `docs/screen/spinner.md`, `docs/rendering/theme.md`,
-    /// `docs/slash-commands/donate.md`, `docs/slash-commands/discord.md`, `docs/slash-commands/secrets.md`,
-    /// `docs/slash-commands/export.md`, `docs/slash-commands/goal.md`,
-    /// `docs/slash-commands/effort.md`, `docs/slash-commands/usage.md`).
+    /// stays hintless while one is open (`docs/tools/background.md`).
     #[must_use]
     pub fn background_hint_elapsed(&self) -> Option<Duration> {
-        if self.permission.is_some()
-            || self.background_view.is_some()
+        if self.permission.is_some() || self.page_open() {
+            return None;
+        }
+        self.command_elapsed
+    }
+
+    /// Whether a page is open in the composer's place, whichever it is: a
+    /// picker, a menu, a form, a confirmation or the ↓ manager. The modals
+    /// are [`modal_open`](App::modal_open)'s. A new page joins the list here.
+    #[must_use]
+    pub(crate) const fn page_open(&self) -> bool {
+        self.background_view.is_some()
             || self.model_picker.is_some()
             || self.key_onboarding.is_some()
             || self.settings_picker.is_some()
@@ -515,6 +519,7 @@ impl App {
             || self.donate_picker.is_some()
             || self.sponsor_page.is_some()
             || self.discord_page.is_some()
+            || self.announcements_page.is_some()
             || self.secrets_page.is_some()
             || self.export_picker.is_some()
             || self.archive_confirm.is_some()
@@ -527,10 +532,6 @@ impl App {
             || self.plugins_menu.is_some()
             || self.config_review.is_some()
             || self.open_elsewhere.is_some()
-        {
-            return None;
-        }
-        self.command_elapsed
     }
     /// How long the current running command has executed — exactly what
     /// [`set_command_elapsed`](App::set_command_elapsed) injected, `None` when

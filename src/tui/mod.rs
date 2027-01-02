@@ -92,6 +92,7 @@ use self::workers::{
 
 pub(crate) mod actions;
 pub(crate) mod agent;
+pub(crate) mod announcements;
 pub(crate) mod ask;
 pub(crate) mod background;
 pub(crate) mod bootstrap;
@@ -388,6 +389,14 @@ pub(crate) struct Session<'t> {
     /// The UTC day this **session** last spawned a check for, so the
     /// turn-start rollover costs a string compare on the common path.
     update_attempted: Option<String>,
+    /// What the announcements' workers bring back from the collector
+    /// (`docs/distribution/announcements.md`): the feed, and its word on an
+    /// answer.
+    announcements_tx: tokio::sync::mpsc::UnboundedSender<announcements::AnnouncementEvent>,
+    announcements_rx: tokio::sync::mpsc::UnboundedReceiver<announcements::AnnouncementEvent>,
+    /// The UTC day this **session** last asked for them, so the turn-start
+    /// rollover costs a string compare on the common path.
+    announcements_attempted: Option<String>,
     /// A newer release learned of while a turn was streaming: its card must
     /// not land in the middle of a reply, so it waits here for the loop
     /// bottom to find the session idle (`Session::flush_pending_update_notice`).

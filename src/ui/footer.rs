@@ -746,13 +746,13 @@ fn spans_cols(spans: &[Span<'_>]) -> usize {
     spans.iter().map(|span| cols(&span.content)).sum()
 }
 
-/// How many rows the transient toast reserves above the box: 0 when none is
-/// live, else 1 (a single row, truncated to the width). Added to the strip by
-/// [`live_height`]/`live_layout`, between the queued messages and the box's
-/// top rule. See `docs/screen/toast.md`.
+/// How many rows the toast's seat reserves above the box: 1 while a toast is
+/// live or an announcement has its line up (`docs/distribution/announcements.md`),
+/// else 0. Added to the strip by [`live_height`]/`live_layout`, between the
+/// queued messages and the box's top rule. See `docs/screen/toast.md`.
 #[must_use]
 pub fn toast_rows(app: &App) -> u16 {
-    u16::from(app.toast().is_some())
+    u16::from(app.toast().is_some() || app.announcement_line().is_some())
 }
 
 /// The transient toast's single line: the `TOAST_INDENT` then the message,

@@ -390,6 +390,29 @@ pub enum Action {
     /// the system clipboard. The loop does the I/O and raises the toast;
     /// the page stays open. See `docs/slash-commands/discord.md`.
     CopyDiscordInvite,
+    /// `/announcements`: the page is already open
+    /// ([`App::announcements_page`]). The loop reads the file again, so what
+    /// another session answered is known, and asks the collector for news.
+    /// See `docs/distribution/announcements.md`.
+    OpenAnnouncements,
+    /// The page was dismissed with nothing decided: the loop repaints the
+    /// collapsed region.
+    CloseAnnouncements,
+    /// The user skipped a question or read a note: the loop writes it to
+    /// `announcements.json`. [`App`]'s own copy has it already.
+    RecordAnnouncement(crate::announcements::Change),
+    /// The user answered: the loop sends it on a worker and brings the
+    /// collector's word back to [`App::announcement_answered`].
+    AnswerAnnouncement {
+        /// Names this try among the session's.
+        round: u64,
+        /// The announcement.
+        id: String,
+        /// The rows picked, from 0.
+        choices: Vec<usize>,
+        /// The words, with no stored secret left in them.
+        text: String,
+    },
     /// `/secrets`: the page is already open ([`App::secrets_page`]). Like
     /// `/skills` it works mid-turn — it only replaces the composer. The loop
     /// reloads `secrets.json`, so a secret another session added is listed,

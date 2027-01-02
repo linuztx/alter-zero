@@ -37,7 +37,7 @@ or point `ALTER_ZERO_ENV_FILE` at an explicit credential file.
 | `checkpoints/` | File snapshots, for directories with checkpoints on |
 | `image-cache/`, `generated_images/` | Pasted and generated images |
 | `model-cache/` | Model lists, kept for an hour; safe to delete |
-| `telemetry.json`, `update.json`, `tips.json` | The telemetry, update check and tips switches, and their state |
+| `telemetry.json`, `update.json`, `announcements.json`, `tips.json` | The telemetry, update check, announcements and tips switches, and their state |
 
 Alter Zero writes no log files. Temporary files for each session go to
 `$TMPDIR/alter-zero-<uid>/`, or under `/tmp`.
@@ -55,8 +55,8 @@ you make there is saved for it. `/cd` to anywhere else
 | Remembered per directory | Remembered for you everywhere |
 | --- | --- |
 | The model, thinking level and speed tier | Sign-ins and API keys |
-| `/settings` choices, except the three on the right | The theme |
-| Permission mode and rules | **Show tips**, **Update check** and **Telemetry** |
+| `/settings` choices, except the four on the right | The theme |
+| Permission mode and rules | **Show tips**, **Update check**, **Announcements** and **Telemetry** |
 | Skills, MCP servers and plugins turned off there | Secrets |
 | Mascot, spinner, and one line or two per conversation in `/resume` | Input history |
 
@@ -99,6 +99,7 @@ once and is kept.
 | Temperature | `default` | `0.0`, `0.3`, `0.5`, `0.7`, `1.0` | Sampling temperature; `default` sends none |
 | Max tool calls | `no limit` | `5`, `10`, `20`, `50`, `100` | Stop a turn after this many tool calls |
 | Ask timeout | `10m` | `5m`, `20m`, `30m`, `1h`, `never` | How long a question from the agent waits for you |
+| Announcements | `on` | `off` | News and questions from the Alter Zero team, on a line above the input box ([Everyday use](everyday-use.md#answer-the-alter-zero-teams-questions)). Needs **Telemetry** on |
 | Show tips | `on` | `off` | A tip under the status line during long turns |
 | Update check | `on` | `off` | The daily check for a new release ([Updating](updating.md#the-update-notice)) |
 | Telemetry | `on` | `off` | The anonymous daily ping ([below](#telemetry)) |
@@ -262,7 +263,8 @@ there when `/worktree` or `/cd` moves the session.
 | `ALTER_ZERO_THREAD_TITLE` | Thread title |
 | `ALTER_ZERO_AUTO_RECAP_SECS` | Auto recap, in seconds; `0` is never |
 | `ALTER_ZERO_PROMPT_SUGGESTION` | Prompt suggestions |
-| `ALTER_ZERO_TELEMETRY=0`, `ALTER_ZERO_UPDATE_CHECK=0` | No telemetry ping, no update check |
+| `ALTER_ZERO_TELEMETRY=0`, `ALTER_ZERO_UPDATE_CHECK=0` | No telemetry ping and no announcements, no update check |
+| `ALTER_ZERO_ANNOUNCEMENTS=0` | No announcements |
 
 **Features and limits**
 
@@ -302,8 +304,13 @@ the country the request came from, but not the IP address. Your prompts,
 files, paths, keys, models and usage are never sent. A notice explains this
 before the first ping, and print-mode runs never send it.
 
-To turn it off, set **Telemetry** to `off` in `/settings`, which is kept for
-every directory, or set `ALTER_ZERO_TELEMETRY=0` or `DO_NOT_TRACK=1`.
+The app also asks the collector once a day for announcements, sending nothing
+about you. An answer goes only when you give one, without the install id and
+with your country and system beside it
+([Everyday use](everyday-use.md#answer-the-alter-zero-teams-questions)).
+
+To turn all of it off, set **Telemetry** to `off` in `/settings`, which is kept
+for every directory, or set `ALTER_ZERO_TELEMETRY=0` or `DO_NOT_TRACK=1`.
 [`TELEMETRY.md`](../../TELEMETRY.md) shows the exact payload, how to check it
 yourself, and what the daily update check sends.
 

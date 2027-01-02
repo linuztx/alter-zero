@@ -39,7 +39,7 @@
 
 use ratatui::text::Line;
 
-use alter_zero::telemetry::{self, Delivery, Ping, TelemetryFile};
+use alter_zero::telemetry::{self, Delivery, Ping, Platform, TelemetryFile};
 use alter_zero::ui;
 
 use super::workers::spawn_telemetry_ping;
@@ -86,6 +86,8 @@ impl Session<'_> {
             file.enabled = enabled;
         });
         self.telemetry_tick();
+        // The announcements hang on this row (docs/distribution/announcements.md).
+        self.announcements_tick();
     }
 
     /// The worker delivered today's ping: record the day and the version it
@@ -142,15 +144,7 @@ impl Session<'_> {
         }) else {
             return;
         };
-        let (distro, os_version) = platform();
-        let ping = Ping::new(
-            id,
-            version,
-            std::env::consts::OS,
-            std::env::consts::ARCH,
-            distro.as_deref(),
-            os_version.as_deref(),
-        );
+        let ping = Ping::new(id, platform());
         // Marked before the spawn, not after the answer: this is "we tried
         // today", the bound on a collector that never answers.
         self.telemetry_attempted = Some(today.clone());
@@ -174,8 +168,9 @@ impl Session<'_> {
     }
 }
 
-/// The platform this install runs on, read at the boundary — the file reads
-/// the pure parsers in [`telemetry`] cannot do:
+/// This build and the platform it runs on, as a ping and an announcement's
+/// answer both name them: the file reads the pure parsers in [`telemetry`]
+/// cannot do.
 ///
 /// - **Linux**: the distribution's `ID` and its `VERSION_ID`, from the first
 ///   of [`telemetry::OS_RELEASE_PATHS`] that opens (systemd's own search
@@ -187,7 +182,19 @@ impl Session<'_> {
 ///   has to explain away.
 /// - **Anything else**: neither. Reading Windows' version needs a registry
 ///   crate or a subprocess, and neither is worth a startup cost here yet.
-fn platform() -> (Option<String>, Option<String>) {
+pub(crate) fn platform() -> Platform {
+    let (distro, os_version) = system();
+    Platform::new(
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        distro.as_deref(),
+        os_version.as_deref(),
+    )
+}
+
+/// The distribution and the system's version ([`platform`]).
+fn system() -> (Option<String>, Option<String>) {
     // Runtime `cfg!` rather than `#[cfg]` blocks, so every branch is compiled
     // — and type-checked — on every platform.
     if cfg!(target_os = "linux") {

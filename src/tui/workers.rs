@@ -532,7 +532,7 @@ pub(crate) fn spawn_telemetry_ping(
         if alter_zero::telemetry::send_ping(&endpoint, &ping).is_ok() {
             let _ = tx.send(alter_zero::telemetry::Delivery {
                 day,
-                version: ping.version,
+                version: ping.platform.version,
             });
         }
     });

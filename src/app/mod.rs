@@ -28,6 +28,7 @@ use crate::textarea::TextArea;
 
 mod action;
 mod agent;
+mod announcements;
 mod archive;
 mod ask;
 mod background;
@@ -89,6 +90,7 @@ pub use self::agent::{
     AGENT_STOPPED_OUTPUT, AgentGroup, AgentGroupEntry, AgentGroupLive, AgentNotice, AgentStop,
 };
 pub(crate) use self::agent::{file_tool_header, tool_header_text};
+pub use self::announcements::{AnnouncementDraft, AnnouncementsPage, AnswerBack, FeedCheck};
 pub use self::archive::{ARCHIVE_EMPTY_NOTICE, ARCHIVED_NOTICE, ArchiveChoice, ArchiveConfirm};
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 pub(crate) use self::background::{BG_FINISHED_MAX, BG_OUTPUT_LINES};
@@ -784,6 +786,13 @@ pub struct App {
     /// twin (no text entry) over one const row — the invite to the Alter
     /// Zero Discord server. See `docs/slash-commands/discord.md`.
     pub discord_page: Option<DiscordPage>,
+    /// The open `/announcements` page; `None` when closed. What the
+    /// maintainer has to say, and the fields to answer it with. See
+    /// `docs/distribution/announcements.md`.
+    pub announcements_page: Option<AnnouncementsPage>,
+    /// …and what it and the line above the box are read from, handed over by
+    /// the boundary ([`App::set_announcements`]).
+    announcements: announcements::AnnouncementState,
     /// The open-elsewhere notice; `None` when closed. The conversation on
     /// screen is held by another alter-zero, so it is shown read-only and
     /// this notice takes the composer's seat — no text entry, every key its

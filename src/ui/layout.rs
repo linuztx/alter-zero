@@ -1026,6 +1026,11 @@ pub fn cursor_visible(app: &App) -> bool {
             crate::app::PluginsPage::List | crate::app::PluginsPage::Add
         );
     }
+    // The `/announcements` page is a menu until its field has the keys
+    // (`docs/distribution/announcements.md`).
+    if app.announcements_page.is_some() {
+        return app.announcement_text().is_some();
+    }
     // The `/secrets` list is a menu; its form is typed into
     // (`docs/slash-commands/secrets.md`).
     if let Some(page) = &app.secrets_page {
@@ -1358,6 +1363,20 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     if app.usage_page.is_some() {
         let lines = super::usage_view::usage_view_lines(app, area.width, area.height);
         return menu_marker_seat(&lines, area);
+    }
+    // The `/announcements` page: the caret in its field while keys go there,
+    // else the hidden cursor on the highlighted `❯`
+    // (docs/distribution/announcements.md).
+    if app.announcements_page.is_some() {
+        let build = super::announcements_view::announcements_build(app, area.width, area.height);
+        let Some((row, col)) = build.caret else {
+            return menu_marker_seat(&build.lines, area);
+        };
+        let rows = u16::try_from(build.lines.len()).unwrap_or(u16::MAX);
+        let [_, body] = view_split(area, rows);
+        let x = usize::from(area.width.saturating_sub(1)).min(col) as u16;
+        let row = anchored_view_row(rows, body, u16::try_from(row).unwrap_or(u16::MAX));
+        return (area.x + x, view_cursor_y(area, body, row));
     }
     // The `/secrets` page: its list seats on the highlighted `❯` like
     // `/donate`; its form puts the caret in the focused field's text, at the

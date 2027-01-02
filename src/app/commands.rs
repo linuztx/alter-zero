@@ -236,6 +236,10 @@ pub enum CommandEffect {
     /// Discord server, copyable. Works **mid-turn** like `/sponsor`. See
     /// `docs/slash-commands/discord.md`.
     Discord,
+    /// Open the `/announcements` page: what the maintainer says or asks, and
+    /// the user's answer. Works **mid-turn** like `/discord`. See
+    /// `docs/distribution/announcements.md`.
+    Announcements,
     /// Open the `/secrets` page: the user's secrets — credentials the agent
     /// uses by placeholder without ever seeing the value — to add, edit and
     /// delete. Works **mid-turn** like `/skills`: it only replaces the
@@ -417,7 +421,7 @@ pub const COMMANDS: &[SlashCommand] = &[
         CommandEffect::Usage,
     ),
     // The command that puts a conversation away, beside the one that brings
-    // it back (docs/sessions/archive.md). Nothing else starts with `a`.
+    // it back (docs/sessions/archive.md).
     SlashCommand::builtin(
         "archive",
         "Archive the conversation and start a new one",
@@ -512,6 +516,13 @@ pub const COMMANDS: &[SlashCommand] = &[
         "discord",
         "Join the community on Discord",
         CommandEffect::Discord,
+    ),
+    // …and the one where the project does the talking. Behind `/archive`,
+    // which had `/a` first.
+    SlashCommand::builtin(
+        "announcements",
+        "Read and answer what the Alter Zero team asks",
+        CommandEffect::Announcements,
     ),
     SlashCommand::builtin(
         "secrets",
@@ -1166,6 +1177,13 @@ impl App {
                 self.open_discord_page();
                 Action::OpenDiscordPage
             }
+            CommandEffect::Announcements => match self.announcements_refusal() {
+                Some(why) => Action::Toast(why.to_string()),
+                None => {
+                    self.open_announcements();
+                    Action::OpenAnnouncements
+                }
+            },
             CommandEffect::Secrets => {
                 // /secrets works mid-turn like /skills: the page only
                 // replaces the composer, and a save reaches the next tool

@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::APP_NAME;
 
 /// The payload shape's version, sent as `v`, so a future shape can be told
-/// from this one by the collector. `2` is `1` plus the optional [`Ping::distro`];
+/// from this one by the collector. `2` is `1` plus the optional [`Platform::distro`];
 /// the collector still accepts `1`, because bumping this must not stop
 /// counting everyone who has not updated yet.
 pub const PAYLOAD_VERSION: u32 = 2;
@@ -170,7 +170,7 @@ impl TelemetryFile {
 pub struct Delivery {
     /// The boundary's UTC date at the spawn (`YYYY-MM-DD`).
     pub day: String,
-    /// The [`Ping::version`] that went.
+    /// The [`Platform::version`] that went.
     pub version: String,
 }
 
@@ -299,6 +299,88 @@ fn unquote(value: &str) -> &str {
     value
 }
 
+/// The app's version and the system it runs on: what a ping and an answer to
+/// an announcement (`docs/distribution/announcements.md`) both name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Platform {
+    /// `CARGO_PKG_VERSION`.
+    pub version: String,
+    /// `std::env::consts::OS`.
+    pub os: String,
+    /// `std::env::consts::ARCH`.
+    pub arch: String,
+    /// The Linux distribution's os-release `ID` — `ubuntu`, `arch`, `nixos`
+    /// — and **never** its version or pretty name
+    /// ([`distro_from_os_release`]). Omitted from the body entirely off
+    /// Linux, where there is no such thing and a placeholder would only be a
+    /// bucket the website has to explain away.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub distro: Option<String>,
+    /// The version of the platform this install runs on: on Linux the
+    /// distribution's own `VERSION_ID` (`24.04`), on macOS the system's
+    /// `ProductVersion` (`15.3.1`). Omitted when the platform names none —
+    /// a rolling release, or a system this build cannot ask.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub os_version: Option<String>,
+}
+
+impl Platform {
+    /// A platform as the wire carries it. A `distro` or `os_version` that
+    /// doesn't fit the wire's shape is dropped rather than carried: one bad
+    /// field is a `400`, and a refused ping counts nobody.
+    #[must_use]
+    pub fn new(
+        version: &str,
+        os: &str,
+        arch: &str,
+        distro: Option<&str>,
+        os_version: Option<&str>,
+    ) -> Self {
+        Self {
+            version: version.to_string(),
+            os: os.to_string(),
+            arch: arch.to_string(),
+            distro: distro
+                .filter(|d| is_valid_distro(d))
+                .map(std::string::ToString::to_string),
+            os_version: os_version
+                .filter(|v| is_valid_os_version(v))
+                .map(std::string::ToString::to_string),
+        }
+    }
+
+    /// The system as its user would say it: `Linux (Ubuntu 24.04)`,
+    /// `macOS 15.3.1`.
+    #[must_use]
+    pub fn label(&self) -> String {
+        let os = match self.os.as_str() {
+            "linux" => "Linux",
+            "macos" => "macOS",
+            "windows" => "Windows",
+            other => other,
+        };
+        let mut distro = self
+            .distro
+            .as_deref()
+            .filter(|distro| *distro != DEFAULT_DISTRO)
+            .unwrap_or_default()
+            .chars();
+        let distro: String = distro
+            .next()
+            .map(|first| first.to_ascii_uppercase())
+            .into_iter()
+            .chain(distro)
+            .collect();
+        let version = self.os_version.as_deref().unwrap_or_default();
+        match (distro.is_empty(), version.is_empty()) {
+            (true, true) => os.to_string(),
+            (true, false) => format!("{os} {version}"),
+            (false, true) => format!("{os} ({distro})"),
+            (false, false) => format!("{os} ({distro} {version})"),
+        }
+    }
+}
+
 /// The wire body — **all** of it. Seven fields: the shape version, the
 /// install id, the app version, the OS, the CPU architecture, on Linux the
 /// distribution's `ID`, and the version of whichever of those two names the
@@ -312,52 +394,19 @@ pub struct Ping {
     pub v: u32,
     /// The install id ([`TelemetryFile::install_id_or_mint`]).
     pub id: String,
-    /// `CARGO_PKG_VERSION`.
-    pub version: String,
-    /// `std::env::consts::OS`.
-    pub os: String,
-    /// `std::env::consts::ARCH`.
-    pub arch: String,
-    /// The Linux distribution's os-release `ID` — `ubuntu`, `arch`, `nixos`
-    /// — and **never** its version or pretty name
-    /// ([`distro_from_os_release`]). Omitted from the body entirely off
-    /// Linux, where there is no such thing and a placeholder would only be a
-    /// bucket the dashboard has to explain away.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub distro: Option<String>,
-    /// The version of the platform this install runs on: on Linux the
-    /// distribution's own `VERSION_ID` (`24.04`), on macOS the system's
-    /// `ProductVersion` (`15.3.1`). Omitted when the platform names none —
-    /// a rolling release, or a system this build cannot ask.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub os_version: Option<String>,
+    /// What it says about the install.
+    #[serde(flatten)]
+    pub platform: Platform,
 }
 
 impl Ping {
-    /// A ping for this install, in the current payload shape. A `distro` or
-    /// `os_version` that does not fit the wire shape is dropped rather than
-    /// carried: one bad field is a `400`, and a refused ping counts nobody.
+    /// A ping for this install, in the current payload shape.
     #[must_use]
-    pub fn new(
-        id: &str,
-        version: &str,
-        os: &str,
-        arch: &str,
-        distro: Option<&str>,
-        os_version: Option<&str>,
-    ) -> Self {
+    pub fn new(id: &str, platform: Platform) -> Self {
         Self {
             v: PAYLOAD_VERSION,
             id: id.to_string(),
-            version: version.to_string(),
-            os: os.to_string(),
-            arch: arch.to_string(),
-            distro: distro
-                .filter(|d| is_valid_distro(d))
-                .map(std::string::ToString::to_string),
-            os_version: os_version
-                .filter(|v| is_valid_os_version(v))
-                .map(std::string::ToString::to_string),
+            platform,
         }
     }
 
@@ -463,7 +512,7 @@ pub fn send_ping(endpoint: &str, ping: &Ping) -> Result<(), String> {
     let response = client
         .post(endpoint)
         .header("content-type", "application/json")
-        .header("user-agent", user_agent(&ping.version))
+        .header("user-agent", user_agent(&ping.platform.version))
         .body(ping.to_json())
         .send()
         .map_err(|e| e.to_string())?;
@@ -549,6 +598,22 @@ mod tests {
                 "ff".repeat(INSTALL_ID_BYTES)
             );
         }
+    }
+
+    #[test]
+    fn a_platform_reads_as_its_user_would_say_it() {
+        let label = |os: &str, distro: Option<&str>, os_version: Option<&str>| {
+            Platform::new("0.26.0", os, "x86_64", distro, os_version).label()
+        };
+        assert_eq!(
+            label("linux", Some("ubuntu"), Some("24.04")),
+            "Linux (Ubuntu 24.04)"
+        );
+        assert_eq!(label("linux", Some("arch"), None), "Linux (Arch)");
+        assert_eq!(label("linux", Some("linux"), None), "Linux");
+        assert_eq!(label("macos", None, Some("15.3.1")), "macOS 15.3.1");
+        assert_eq!(label("windows", None, None), "Windows");
+        assert_eq!(label("freebsd", None, None), "freebsd");
     }
 
     #[test]
@@ -728,11 +793,7 @@ mod tests {
         // deliberate act the doc must describe (`docs/distribution/telemetry.md`).
         let ping = Ping::new(
             "6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980",
-            "0.1.0",
-            "linux",
-            "x86_64",
-            Some("ubuntu"),
-            Some("24.04"),
+            Platform::new("0.1.0", "linux", "x86_64", Some("ubuntu"), Some("24.04")),
         );
         let value: serde_json::Value = serde_json::from_str(&ping.to_json()).unwrap();
         let object = value.as_object().expect("an object");
@@ -762,11 +823,7 @@ mod tests {
         // Mac still names its own version.
         let mac = Ping::new(
             "6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980",
-            "0.1.0",
-            "macos",
-            "aarch64",
-            None,
-            Some("15.3.1"),
+            Platform::new("0.1.0", "macos", "aarch64", None, Some("15.3.1")),
         );
         let value: serde_json::Value = serde_json::from_str(&mac.to_json()).unwrap();
         let object = value.as_object().expect("an object");
@@ -779,11 +836,7 @@ mod tests {
         // the v1 shape exactly.
         let bare = Ping::new(
             "6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980",
-            "0.1.0",
-            "windows",
-            "x86_64",
-            None,
-            None,
+            Platform::new("0.1.0", "windows", "x86_64", None, None),
         );
         let value: serde_json::Value = serde_json::from_str(&bare.to_json()).unwrap();
         let mut keys: Vec<&str> = value

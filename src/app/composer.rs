@@ -129,6 +129,8 @@ impl App {
             if matches!(page, GoalPage::Edit) {
                 self.insert_paste_at_cursor(pasted);
             }
+        } else if self.announcements_page.is_some() {
+            self.paste_into_announcement(pasted);
         } else if self.secrets_page.is_some() {
             self.paste_into_secrets_page(pasted);
         } else if self.mcp_menu.is_some() {
@@ -204,13 +206,7 @@ impl App {
             self.input.insert_str(&placeholder);
             self.pasted.push((placeholder, pasted));
         } else {
-            // A tab stays one, as in the large paste above: a Makefile or Go
-            // code reads as it was copied, and the field draws the tab
-            // (`textarea`). Any other control character would be in the
-            // draft and nowhere on screen, so a space says it was there.
-            self.input.insert_str(
-                &pasted.replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), " "),
-            );
+            self.input.insert_str(&crate::paste::plain_paste(&pasted));
         }
     }
 

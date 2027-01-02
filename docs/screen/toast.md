@@ -63,6 +63,10 @@ there" and fades it after a few seconds.
 | `c` on a page an MCP server asks the user to visit | `Copied the link to clipboard` | info |
 | A server's skill allowed for good | `Won't ask again for {skill} until its files change` (`docs/extensions/mcp-skills.md`) | info |
 | `/worktree` while an MCP server works on a task | `/worktree is disabled while MCP tasks are running` | info |
+| An answer to an announcement was taken | `Answer sent — thank you` (`docs/distribution/announcements.md`) | info |
+| …or the announcement had closed by then | `That one closed before your answer arrived` | error |
+| …or it failed after the page was left | `Sending your answer failed: {reason}` | error |
+| `/announcements` with telemetry or announcements off | `Announcements need telemetry, and it is off`, `Announcements are off — turn them on in /settings` or `ALTER_ZERO_ANNOUNCEMENTS turned announcements off` | info |
 
 Successful goal changes have their own transcript cells
 (`docs/slash-commands/goal.md`). Refusals still use a toast. An accepted
