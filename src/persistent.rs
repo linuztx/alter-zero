@@ -33,12 +33,11 @@ const ONLY_IN_CODEX: [&str; 2] = ["`update_up_next`", "task deadline is"];
 /// model with no such budget never hears of.
 const DEADLINE_GIVEN: &str = "system-provided deadline";
 
-/// What a record calls something this app has too. Its clock is two tools: a
-/// sleep of no time returns at once with the time. The last is what the one
+/// What a record calls something this app has too. The last is what the tool
 /// that tells the user something used to go by.
 const RENAMED: [(&str, &str); 5] = [
-    ("`clock.curr_time`", "`sleep` with 0 seconds"),
-    ("clock.curr_time", "`sleep` with 0 seconds"),
+    ("`clock.curr_time`", "`current_time`"),
+    ("clock.curr_time", "`current_time`"),
     ("`clock.sleep`", "`sleep`"),
     ("clock.sleep", "`sleep`"),
     (
@@ -62,8 +61,8 @@ const REPLACES: &str = "These persistent mode instructions replace all earlier p
 /// still carries them.
 const TAKEN_BACK: &str = "Persistent mode is off for this conversation: its instructions no \
      longer apply, nor does any time budget or deadline it gave. Work as you did before it: do \
-     what the user asks, then end your turn. The `sleep` and `send_message_to_user_async` tools \
-     are gone.";
+     what the user asks, then end your turn. The `current_time`, `sleep` and \
+     `send_message_to_user_async` tools are gone.";
 
 /// What takes back a deadline that nothing can say anew: the time a turn gets
 /// is the record's to say, and this session could not read that.
@@ -380,16 +379,15 @@ mod tests {
 
     #[test]
     fn codexs_tools_go_by_what_this_app_calls_them() {
-        // Its clock is two tools, and one here: a sleep of no time is the time.
         let text = note(true, Some(&budgeted("Use `clock.sleep` to wait.")));
         assert!(text.contains("Use `sleep` to wait."), "{text}");
         assert!(
-            text.contains("You can use `sleep` with 0 seconds to check current time."),
+            text.contains("You can use `current_time` to check current time."),
             "{text}"
         );
         let ticked = saying("Read `clock.curr_time` after long periods of thinking.");
         let text = note(true, Some(&ticked));
-        assert!(text.contains("Read `sleep` with 0 seconds after"), "{text}");
+        assert!(text.contains("Read `current_time` after"), "{text}");
     }
 
     #[test]

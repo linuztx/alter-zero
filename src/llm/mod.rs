@@ -32,6 +32,7 @@ pub mod cloud_code;
 pub mod compaction;
 pub mod config;
 pub mod copilot;
+pub mod current_time;
 mod device;
 pub mod exec;
 pub mod fast_mode;

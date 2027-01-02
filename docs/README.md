@@ -103,7 +103,7 @@ For a whole area:
 | `src/settings.rs`, `src/trust.rs` | [config/](config/) |
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
 | `src/secrets.rs`, `src/git_diff.rs`, `src/goal.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md), [slash-commands/goal](slash-commands/goal.md) |
-| `src/persistent.rs`, `src/app/persistent.rs`, `src/llm/sleep.rs`, `src/llm/send_message.rs` | [llm/persistent-mode](llm/persistent-mode.md) |
+| `src/persistent.rs`, `src/app/persistent.rs`, `src/llm/current_time.rs`, `src/llm/sleep.rs`, `src/llm/send_message.rs` | [llm/persistent-mode](llm/persistent-mode.md) |
 | `src/mode_notes.rs`, `src/app/mode_notes.rs`, `src/ultra.rs` | [llm/persistent-mode](llm/persistent-mode.md), [llm/ultra](llm/ultra.md) |
 | `src/recap.rs`, `src/llm/recap.rs`, `src/app/recap.rs`, `src/ui/recap_cell.rs`, `src/tui/recap.rs`, `src/stream/dummy/recap.rs` | [slash-commands/recap](slash-commands/recap.md) |
 | `src/prompt_suggestion.rs`, `src/llm/prompt_suggestion.rs`, `src/app/prompt_suggestion.rs`, `src/tui/prompt_suggestion.rs`, `src/stream/dummy/suggestion.rs` | [input/prompt-suggestion](input/prompt-suggestion.md) |

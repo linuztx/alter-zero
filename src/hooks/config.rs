@@ -762,6 +762,7 @@ mod tests {
             ("ImageGen", "imagegen"),
             // And persistent mode's (docs/llm/persistent-mode.md).
             ("Sleep", "sleep"),
+            ("CurrentTime", "current_time"),
             ("SendUserMessage", "send_message_to_user_async"),
             // The reference's names again (docs/extensions/mcp-resources.md).
             ("ListMcpResourcesTool", "listmcpresources"),

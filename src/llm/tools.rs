@@ -1771,6 +1771,9 @@ pub fn display_name(name: &str) -> String {
             crate::llm::imagegen::IMAGEGEN_TOOL_DISPLAY.to_string()
         }
         super::sleep::SLEEP_TOOL_NAME => super::sleep::SLEEP_TOOL_DISPLAY.to_string(),
+        super::current_time::CURRENT_TIME_TOOL_NAME => {
+            super::current_time::CURRENT_TIME_TOOL_DISPLAY.to_string()
+        }
         super::send_message::SEND_MESSAGE_TOOL_NAME => {
             super::send_message::SEND_MESSAGE_TOOL_DISPLAY.to_string()
         }
@@ -1899,7 +1902,7 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
             None => Some(partial_file_path(arguments).unwrap_or_default()),
         },
         AGENT_TOOL_NAME => field("description"),
-        GET_GOAL_TOOL => Some(String::new()),
+        GET_GOAL_TOOL | super::current_time::CURRENT_TIME_TOOL_NAME => Some(String::new()),
         CREATE_GOAL_TOOL => field("objective"),
         UPDATE_GOAL_TOOL => field("status"),
         // `● Skill(dataviz)` — the name alone, the reference's header, under

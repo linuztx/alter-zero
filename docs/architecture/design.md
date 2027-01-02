@@ -332,12 +332,13 @@ release before replacing the running copy and its short name in place
   record has the mode, keeps the model on a long-running task. The request's
   effort becomes `disabled`, a note in the conversation has the model work on
   until the task is done, and another gives each turn the time the model's
-  record does. Two tools let it do so without ending its turn: `sleep` waits
-  between checks, and `send_message_to_user_async` tells the user something,
-  shown as a reply. A message, news from the background or Ctrl+B ends
-  a sleep early. The mode belongs to the conversation: a resume comes back in
-  it, and a new one starts without it. See `docs/llm/persistent-mode.md`;
-  `smoke.sh` Phase 225 drives it against a stub of the account's endpoints.
+  record does. Three tools let it do so without ending its turn: `sleep` waits
+  between checks, `current_time` reads the clock, and
+  `send_message_to_user_async` tells the user something, shown as a reply. A
+  message, news from the background or Ctrl+B ends a sleep early. The mode
+  belongs to the conversation: a resume comes back in it, and a new one starts
+  without it. See `docs/llm/persistent-mode.md`; `smoke.sh` Phase 225 drives it
+  against a stub of the account's endpoints.
 - **`ultra` delegates.** The level the newest ChatGPT models list above `max`,
   chosen on the `/effort` page, has the model hand parts of a job to subagents
   unasked: a note in the conversation says so, and the request asks for the

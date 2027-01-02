@@ -132,6 +132,8 @@ fn the_session_tools_join_a_group_as_the_steps_they_take() {
         ("BashWait", r#"{"session_id":"b1"}"#, GroupKind::SessionWait),
         ("BashKill", r#"{"session_id":"b1"}"#, GroupKind::SessionKill),
         ("BashList", "{}", GroupKind::SessionList),
+        // And a persistent turn's look at the clock.
+        ("CurrentTime", "{}", GroupKind::Clock),
         // The legacy tool is the step its call does now.
         (
             "BashSession",

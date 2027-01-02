@@ -1484,6 +1484,38 @@ fn a_settled_group_counts_the_times_it_slept_after_what_it_ran() {
 }
 
 #[test]
+fn a_look_at_the_clock_is_a_clause_after_the_sleeps() {
+    // docs/llm/persistent-mode.md *The time*: however many, since how often is
+    // nothing to tell.
+    let now = "It is now Thursday 2026-12-31 14:05:12 +08:00.";
+    let clock = || HistoryItem::Tool(tool("CurrentTime", "", ToolStatus::Ok, now));
+    let items = [
+        ok("Bash", "curl -s status"),
+        clock(),
+        ok("Sleep", "2m"),
+        clock(),
+        ok("Read", "deploy.log"),
+    ];
+    assert_eq!(
+        texts(&tool_group_lines(
+            &items,
+            0..items.len(),
+            100,
+            &PathDisplay::VERBATIM
+        )),
+        ["Ran 1 shell command, slept 1 time, checked the time, read 1 file (ctrl+o to expand)"]
+    );
+    let app = holding(&[("CurrentTime", "", "{}", true, now)]);
+    assert_eq!(
+        texts(&live_group_lines(&app, 80, None, true)),
+        [
+            "● Checking the time… (ctrl+o to expand)",
+            "  ⎿  It is now Thursday 2026-12-31 14:05:12 +08:00",
+        ]
+    );
+}
+
+#[test]
 fn a_running_sleep_says_for_how_long_it_has_slept_and_what_ends_it() {
     let mut app = App::new();
     app.begin_stream();

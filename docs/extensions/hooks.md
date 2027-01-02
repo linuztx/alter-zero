@@ -155,9 +155,10 @@ shows — `bashsend` answers to `BashSend`, likewise `BashWait`, `BashKill`,
 selects them: it is an exact name. The two tools that read MCP servers' resources
 have the reference's own names, `ListMcpResourcesTool` and `ReadMcpResourceTool`,
 and the two for servers' tasks the ones their cells show, `McpTaskOutput` and
-`McpTaskKill`, as do persistent mode's `sleep` and `send_message_to_user_async`:
-`Sleep` and `SendUserMessage`. Agent types (`SubagentStart`/`SubagentStop`)
-and the other non-tool queries are never aliased.
+`McpTaskKill`, as do persistent mode's `current_time`, `sleep` and
+`send_message_to_user_async`: `CurrentTime`, `Sleep` and `SendUserMessage`. Agent
+types (`SubagentStart`/`SubagentStop`) and the other non-tool queries are never
+aliased.
 
 ## Where each event attaches
 

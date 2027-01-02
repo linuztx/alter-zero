@@ -57,6 +57,8 @@ pub enum GroupKind {
     /// A `sleep`: a persistent turn waiting between checks
     /// (`docs/llm/persistent-mode.md`).
     Sleep,
+    /// A `current_time`: such a turn reading the clock.
+    Clock,
     /// A call to an MCP server's tool — any server, any tool, the way any
     /// `bash` command joins (`docs/tools/tool-groups.md` *MCP calls*).
     Mcp,
@@ -94,7 +96,7 @@ impl From<ReadKind> for GroupKind {
 /// [`GroupKind::Command`]), a PowerShell launch (always a command), a
 /// session step (`bashsend`, `bashwait`, `bashkill`, `bashlist`, and the
 /// legacy `bash_session` as the step its call does now), a persistent turn's
-/// `sleep`, a `Write`/`Edit` of a file in a session's scratchpad
+/// `sleep` or `current_time`, a `Write`/`Edit` of a file in a session's scratchpad
 /// ([`PathDisplay::in_scratchpad`]) or an MCP call (its display name's
 /// `{server} - {tool} (MCP)` shape, [`crate::mcp::is_mcp_display_name`]); a
 /// `!` command the user ran; a command started in the background, whose cell
@@ -125,6 +127,7 @@ pub fn group_kind(tool: &ToolCall, paths: &PathDisplay) -> Option<GroupKind> {
         BASH_LIST_DISPLAY | POWERSHELL_LIST_DISPLAY => Some(GroupKind::SessionList),
         BASH_SESSION_TOOL_DISPLAY => Some(legacy_step(tool)),
         crate::llm::sleep::SLEEP_TOOL_DISPLAY => Some(GroupKind::Sleep),
+        crate::llm::current_time::CURRENT_TIME_TOOL_DISPLAY => Some(GroupKind::Clock),
         "Write" | "Edit" if paths.in_scratchpad(&tool.args) => Some(GroupKind::ScratchpadEdit),
         name if crate::mcp::is_mcp_display_name(name) => Some(GroupKind::Mcp),
         crate::llm::mcp::READ_RESOURCE_DISPLAY => Some(GroupKind::Resource),
@@ -438,6 +441,8 @@ pub struct GroupCounts {
     pub session_lists: usize,
     /// Times a persistent turn slept.
     pub sleeps: usize,
+    /// Times it read the clock, shown without a number.
+    pub clock_checks: usize,
     /// MCP calls — each one counts, however often it asked the same thing
     /// (`docs/tools/tool-groups.md` *MCP calls*).
     pub mcp_calls: usize,
@@ -470,6 +475,7 @@ impl GroupCounts {
             && self.kills == 0
             && self.session_lists == 0
             && self.sleeps == 0
+            && self.clock_checks == 0
             && self.mcp_calls == 0
             && self.resources == 0
             && self.resource_lists == 0
@@ -549,6 +555,7 @@ pub fn group_counts<'a>(
             }
             GroupKind::SessionList => counts.session_lists += 1,
             GroupKind::Sleep => counts.sleeps += 1,
+            GroupKind::Clock => counts.clock_checks += 1,
             GroupKind::Mcp => {
                 counts.mcp_calls += 1;
                 if let Some(server) = crate::mcp::display_server(&call.name)

@@ -643,7 +643,7 @@ def tools(body):
     return [tool.get("name") for tool in body.get("tools", [])]
 
 # What the mode works with, offered in it alone.
-TOOLS = {"sleep", "send_message_to_user_async"}
+TOOLS = {"current_time", "sleep", "send_message_to_user_async"}
 
 def output(body, call):
     return next(item["output"] for item in body["input"]
@@ -680,7 +680,7 @@ def one_turns(given):
 def timeless(body):
     return re.sub(rf"\w+ {DAY}", "<time>.", json.dumps(body["input"]))
 
-# In the mode: codex's effort, the two tools, and the model's own instructions said
+# In the mode: codex's effort, its three tools, and the model's own instructions said
 # once, right ahead of the message that opened the turn, in place of the app's.
 for body in (waiting, again, woken, broken, held):
     assert body["reasoning"]["effort"] == "disabled", body["reasoning"]
@@ -717,7 +717,7 @@ assert " by new input. It is now " in output(woken, "call_2"), output(woken, "ca
 assert output(woken, "call_4") == '{"accepted":true}', output(woken, "call_4")
 assert "yes, go ahead" in said(woken), said(woken)
 
-# Out of it: the level behind the mode, neither of its tools, and the line that
+# Out of it: the level behind the mode, none of its tools, and the line that
 # takes the instructions back, with everything already sent left as it was.
 assert after["reasoning"]["effort"] == "high", after["reasoning"]
 assert not TOOLS & set(tools(after)), tools(after)

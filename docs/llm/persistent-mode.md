@@ -9,8 +9,9 @@ Some ChatGPT models have a mode for long-running work: the model keeps its
 turn open, watches what it started, waits between checks, and ends only when
 the work is done and verified or needs the user. This page covers how the TUI
 learns which models have it, the command that switches it, what the request
-and the conversation carry, and the two tools it works with: `sleep`, to wait,
-and `send_message_to_user_async`, to tell the user something and go on.
+and the conversation carry, and the three tools it works with: `current_time`,
+to plan by, `sleep`, to wait, and `send_message_to_user_async`, to tell the user
+something and go on.
 
 ```
 ❯ watch the deploy and tell me when it's live
@@ -200,9 +201,9 @@ them beside the level (`ReasoningSupport::persistent_instructions`), and
 - **What only codex has is left out**, a paragraph at a time: its *Up Next* line,
   set with a tool nothing here offers, and the deadline some records write out
   as a date, the same day for every conversation.
-- **Its clock goes by what does the same here.** Where they have the model read
-  `clock.curr_time`, it is told of `sleep` with 0 seconds, which answers with
-  the time.
+- **Its clock goes by what this app calls it.** Where they have the model read
+  `clock.curr_time`, it is told of `current_time`, and of `sleep` for
+  `clock.sleep`.
 - **What they make of the time a turn gets follows them** (*The time budget*).
   Without one the paragraph on how its deadline renews itself is left out too.
 - **One line is added**: the mode changes how long the model works, never what
@@ -332,6 +333,27 @@ The task deadline is Saturday 2027-01-02 17:00:00 +08:00.
 
 It is for the model to plan by. Nothing ends a turn that passes it.
 
+### The time: the `current_time` tool
+
+A model that has worked for an hour without a wait knows its deadline and not how
+near it is. `current_time` tells it, offered where `sleep` is: to the main
+conversation while the mode is on. It takes nothing and answers at once, in the
+one format: `It is now Thursday 2026-12-31 14:05:12 +08:00.`
+
+- **It is codex's `clock.curr_time`**, which `gpt-6.3-astra`'s time budget has the
+  model read after thinking for long. codex answers in UTC, and offers it outside
+  the mode as well. There is no deadline there, and a model that wants the time
+  has `date`.
+- **There is no reminder before every request**, as codex has in the mode. Each
+  would stay in the conversation, at every check of a wait of hours. The model is
+  told the time as a turn opens and behind every `sleep`, and asks in between.
+- **It is no work.** It asks no permission, auto mode's reviewer is shown nothing
+  of it, and a goal makes no progress by it. A fork, offered the lead's tools, is
+  refused it.
+
+A `sleep` of 0 seconds answers with the time as well. That was the way to ask at
+first, and the record's words had to be bent to it.
+
 ### Waiting: the `sleep` tool
 
 Offered to the main conversation while the mode is on, and only then.
@@ -347,9 +369,7 @@ on one bell (`docs/performance/idle-cpu.md`) and ends at the first of:
 | Esc | `Interrupted by user` | nothing: the turn is over |
 
 The model reads the first three with the time behind them: `Slept 2m. It is now
-Thursday 2026-12-31 14:05:12 +08:00.` It is told the time there and with a
-deadline (*The time budget*), and can ask for it with a sleep of no time, so
-there is no `curr_time` and no reminder before every request.
+Thursday 2026-12-31 14:05:12 +08:00.`
 
 `sleep` does not say which input woke it: that is read where it always is, at
 the next round's top. It only sees that something is waiting there, on the
@@ -432,6 +452,9 @@ in. Routine progress needs no call: that is the text beside the next one.
   group says it is asleep only then: awake again, its headline is the clauses.
   With **Verbose output** on it is a cell of its own, `● Sleep(2m)` over
   `⎿  Sleeping… (41s)`.
+- **A look at the clock** joins that group as well, `checked the time` once
+  however often, and is `● CurrentTime()` over the time with **Verbose output**
+  on.
 - **A message the model sends** as it works is a reply like any other.
 - **The notes** show nothing where they are said: the toast and the footer did.
   Ctrl+O has each under a dim `Persistent mode on` or `Persistent mode off`, a

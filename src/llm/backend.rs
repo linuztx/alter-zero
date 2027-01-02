@@ -673,6 +673,7 @@ impl LlmBackend {
             specs.push(super::imagegen::imagegen_spec());
         }
         if self.client.config().persistent {
+            specs.push(super::current_time::current_time_spec());
             specs.push(super::sleep::sleep_spec());
             specs.push(super::send_message::send_message_spec());
         }
@@ -1488,6 +1489,12 @@ impl ReplySource for LlmBackend {
                                         },
                                         call,
                                     )
+                                }
+                                // One reading the clock its deadline is
+                                // told by.
+                                (_, super::current_time::CURRENT_TIME_TOOL_NAME) if persistent => {
+                                    let now = crate::persistent::clock(&chrono::Local::now());
+                                    super::current_time::run_current_time(&now)
                                 }
                                 // And one telling the user something it goes
                                 // on working from.
@@ -2394,6 +2401,11 @@ fn fork_refusal(name: &str) -> Option<&'static str> {
         Some(
             "A fork cannot change the task list: it belongs to the agent that \
              forked you. Say in your report what is left to do.",
+        )
+    } else if name == super::current_time::CURRENT_TIME_TOOL_NAME {
+        Some(
+            "A fork has no deadline to keep: finish what you can now, and put it \
+             in your report.",
         )
     } else if name == super::sleep::SLEEP_TOOL_NAME {
         Some(
@@ -4751,7 +4763,7 @@ mod tests {
         // docs/llm/persistent-mode.md *Waiting*, *Telling the user*
         let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
         let lead = persistent_backend(1).with_agents(AgentRegistry::new(events));
-        for tool in ["sleep", "send_message_to_user_async"] {
+        for tool in ["current_time", "sleep", "send_message_to_user_async"] {
             let has = |names: Vec<String>| names.iter().any(|name| name == tool);
             assert!(has(tool_names(&lead)), "{tool}");
             assert!(!has(tool_names(&forking_backend(1))), "{tool}: it is off");
@@ -4769,6 +4781,41 @@ mod tests {
         let config = persistent_backend(1).client.config().clone();
         let without_tools = LlmBackend::configure(config, None, false);
         assert!(tool_names(&without_tools).is_empty());
+    }
+
+    #[test]
+    fn a_persistent_turn_can_ask_what_time_it_is() {
+        // docs/llm/persistent-mode.md *The time*
+        let (port, bodies) = sse_server_recording(vec![
+            calling("clock", "current_time", "{}"),
+            saying("Time enough."),
+        ]);
+        let backend = persistent_backend(port).with_permissions(refusing_gate());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn(
+            "how long have you got?".into(),
+            Vec::new(),
+            Vec::new(),
+            tx,
+            CancelToken::new(),
+        );
+        while let Some(event) = events.blocking_recv() {
+            assert!(
+                !matches!(event, StreamEvent::Permission(_)),
+                "it changes nothing to ask about"
+            );
+        }
+        turn.join().expect("the turn");
+        let _first = bodies.recv().expect("the first round");
+        let second: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the second round")).expect("json");
+        let read = answered(&second, "clock");
+        let day = chrono::Local::now().format("%A %Y-%m-").to_string();
+        let day = day.split_once(' ').unwrap().1;
+        assert!(
+            read.starts_with("It is now ") && read.contains(day),
+            "{read}"
+        );
     }
 
     #[test]

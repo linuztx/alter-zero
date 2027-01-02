@@ -679,8 +679,8 @@ fn empty_or_identical_tool_free_replies_eventually_stall() {
 
 #[test]
 fn a_goal_that_only_waits_stalls_until_a_check_follows_the_wait() {
-    // A sleep moves nothing by itself (docs/llm/persistent-mode.md): what
-    // counts is what the model does once it is awake.
+    // A sleep moves nothing by itself (docs/llm/persistent-mode.md), nor does a
+    // look at the clock: what counts is what the model does once it is awake.
     use crate::goal::GoalStatus;
     for (checks, status) in [(false, GoalStatus::Blocked), (true, GoalStatus::Active)] {
         let mut app = App::new();
@@ -689,6 +689,12 @@ fn a_goal_that_only_waits_stalls_until_a_check_follows_the_wait() {
             app.begin_stream();
             app.start_tool(crate::llm::sleep::SLEEP_TOOL_DISPLAY, "10m", None);
             app.end_tool("Slept 10m", true);
+            app.start_tool(
+                crate::llm::current_time::CURRENT_TIME_TOOL_DISPLAY,
+                "",
+                None,
+            );
+            app.end_tool("It is now Thursday 2026-12-31 14:05:12 +08:00.", true);
             if checks {
                 app.start_tool("Bash", "./status.sh", None);
                 app.end_tool("rolling out", true);

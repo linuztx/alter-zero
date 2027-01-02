@@ -85,16 +85,15 @@ go and the rebuild paints its calls as cells.
   rounds only to start again would say the work had stopped when it had not.
   It stops when the group closes (below): a call of another kind, text, an
   error, the turn's end.
-- The clauses are in the reference's order — what the group did, then what
-  it read: scratchpad edits, shell commands and the steps that worked a
-  running program (typed into, waited on, stopped, listed the running
-  sessions), the times it slept, the MCP servers it called, then searches,
-  reads and listings — each verb in the tense the group is in (`Making`,
-  `running`, `typing into`, `sleeping`, `calling`, `searching for`,
-  `reading`, `listing`), the first
-  capitalised, the counts **bold**, the nouns pluralised past one
-  (`1 pattern`, `2 patterns`; `1 directory`, `2 directories`), the line
-  closed by a `…`.
+- The clauses are in the reference's order — what the group did, then what it
+  read: scratchpad edits, shell commands and the steps that worked a running
+  program (typed into, waited on, stopped, listed the running sessions), the
+  times it slept, its looks at the clock, the MCP servers it called, then
+  searches, reads and listings — each verb in the tense the group is in
+  (`Making`, `running`, `typing into`, `sleeping`, `checking`, `calling`,
+  `searching for`, `reading`, `listing`), the first capitalised, the counts
+  **bold**, the nouns pluralised past one (`1 pattern`, `2 patterns`;
+  `1 directory`, `2 directories`), the line closed by a `…`.
 - While the row shows a shell command the model **described**, the headline
   is that description instead of the clauses (*Shell commands*, below).
 - The `⎿` row says what the group is doing, **one call's value at a time,
@@ -219,8 +218,8 @@ A **member** is a call the group takes ([`app::is_group_member`]):
 - a `bashsend`, `bashwait`, `bashkill` or `bashlist` — a **session step**,
   working a program `bash` left running (*Session steps*, below), and the
   legacy `bash_session` as the step its call does now;
-- a **`sleep`** of a turn in persistent mode, once it has slept (*Sleeps*,
-  below);
+- a **`sleep`** of a turn in persistent mode, once it has slept, and its
+  **`current_time`** (*Sleeps*, below);
 - a `Write` or `Edit` of a file in a session's **scratchpad** — but only
   once it has **succeeded** (*Scratchpad edits*, below);
 - a call to an **MCP server's tool** — any tool of any server, the way any
@@ -547,6 +546,10 @@ While one runs, the headline says that alone, since the turn does nothing else
 meanwhile. The row is how long it is for, then the clock and the key that ends
 it (`docs/tools/background.md` *Ctrl+B*). Awake, the headline is the clauses
 again, `● Running 2 shell commands, sleeping 2 times…`.
+
+Such a turn can also read the clock between two checks, with `current_time`. That
+joins as `checked the time`, behind the sleeps and without a number, since how
+often says nothing. The row is the time it was told.
 
 ## MCP calls
 

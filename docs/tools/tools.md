@@ -80,10 +80,10 @@ and `skill` (`docs/extensions/skills.md`) — offered only when at
 least one `SKILL.md` was discovered, since with none it could answer nothing
 but "unknown skill" — and `imagegen` (`docs/tools/imagegen.md`), offered while the
 ChatGPT Codex sign-in is stored, whatever provider the session runs on.
-`sleep` and `send_message_to_user_async` (`docs/llm/persistent-mode.md`) are
-offered to the main conversation while its persistent mode is on, and to nothing
-else. With MCP servers come the servers' own tools (`docs/extensions/mcp.md`) and four of the
-app's for what else they have: `listmcpresources` and `readmcpresource`
+`current_time`, `sleep` and `send_message_to_user_async`
+(`docs/llm/persistent-mode.md`) are offered to the main conversation while its
+persistent mode is on, and to nothing else. With MCP servers come the servers' own
+tools (`docs/extensions/mcp.md`) and four of the app's for what else they have: `listmcpresources` and `readmcpresource`
 (`docs/extensions/mcp-resources.md`), `mcptaskoutput` and `mcptaskkill`
 (`docs/extensions/mcp-tasks.md`).
 

@@ -1009,9 +1009,13 @@ fn agent_event<'a>(id: &str, what: &'a str, told: &str) -> Event<'a> {
 }
 
 /// Whether `name` is a tool of the app's own bookkeeping, which changes
-/// nothing outside it: the task list, and `toolsearch`.
+/// nothing outside it: the task list, `toolsearch`, and a look at the clock.
 fn is_bookkeeping(name: &str) -> bool {
-    name == crate::llm::tool_search::TOOL_SEARCH_TOOL_DISPLAY
+    [
+        crate::llm::tool_search::TOOL_SEARCH_TOOL_DISPLAY,
+        crate::llm::current_time::CURRENT_TIME_TOOL_DISPLAY,
+    ]
+    .contains(&name)
         || crate::tasks::TASK_TOOL_NAMES
             .iter()
             .any(|tool| crate::tasks::task_display_name(tool) == Some(name))
@@ -2308,6 +2312,7 @@ mod tests {
         let mut context = ctx("task");
         context.record_call("taskcreate", r#"{"subject":"Write the parser"}"#);
         context.record_call("toolsearch", r#"{"query":"github"}"#);
+        context.record_call("current_time", "{}");
         assert_eq!(context.render(), ctx("task").render());
     }
 

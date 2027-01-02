@@ -79,8 +79,8 @@ enum ClauseBody {
 
 /// A group's clauses in the reference's order — what it did, then what it
 /// read: scratchpad edits, shell commands and the steps that worked a running
-/// program, the times a persistent turn slept between them, the MCP servers
-/// it called, then searches, reads and listings — each verb in the tense the
+/// program, the times a persistent turn slept between them, its looks at the
+/// clock, the MCP servers it called, then searches, reads and listings — each verb in the tense the
 /// group is in (`Searching for` while it runs, `Searched for` once it is
 /// over), nouns in the plural past one.
 fn clauses(counts: &GroupCounts, active: bool) -> Vec<Clause> {
@@ -149,6 +149,12 @@ fn clauses(counts: &GroupCounts, active: bool) -> Vec<Clause> {
             pick("sleeping", "slept"),
             counts.sleeps,
             plural(counts.sleeps, "time", "times"),
+        ));
+    }
+    if counts.clock_checks > 0 {
+        out.push(clause(
+            pick("checking", "checked"),
+            ClauseBody::Bare("the time"),
         ));
     }
     if counts.mcp_calls > 0 {
@@ -347,7 +353,7 @@ fn hint_text(item: GroupHintItem<'_>, paths: &PathDisplay) -> HintText {
         }
         GroupHintItem::Call(tool) => match group_kind(tool, paths) {
             Some(kind) if kind.is_session_step() => return session_hint(tool),
-            Some(GroupKind::SessionList) => return listing_hint(tool),
+            Some(GroupKind::SessionList | GroupKind::Clock) => return answer_hint(tool),
             Some(GroupKind::Mcp) => return mcp_hint(tool),
             Some(GroupKind::Sleep) => {
                 return HintText::Command {
@@ -423,11 +429,11 @@ fn mcp_hint(tool: &ToolCall) -> HintText {
 }
 
 /// What a `bashlist` found, as its report's first line says it — `2 sessions
-/// running`, `No sessions are running` (`pty::report::list`) — with no
-/// prompt, since a listing names no command; empty while it has found
-/// nothing yet, which leaves the row out (`docs/tools/tool-groups.md` *Session
-/// steps*).
-fn listing_hint(tool: &ToolCall) -> HintText {
+/// running`, `No sessions are running` (`pty::report::list`) — or the time a
+/// `current_time` told, with no prompt, since neither names a command; empty
+/// while it has answered nothing yet, which leaves the row out
+/// (`docs/tools/tool-groups.md` *Session steps*, *Sleeps*).
+fn answer_hint(tool: &ToolCall) -> HintText {
     let head = tool
         .output
         .lines()

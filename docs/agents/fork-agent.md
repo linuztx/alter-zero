@@ -128,9 +128,10 @@ A fork runs like any agent, with these differences:
   companions (as for every agent), and, through `fork_refusal`,
   `askuserquestion` (a fork can't stop to ask the user; it decides, or says
   in its report what needs deciding), the task tools (the checklist is
-  the lead's), and persistent mode's `sleep` and `send_message_to_user_async`
-  (the mode is the lead's too, and a fork reports back rather than waits or
-  tells the user anything itself: `docs/llm/persistent-mode.md`). Whatever
+  the lead's), and persistent mode's `current_time`, `sleep` and
+  `send_message_to_user_async` (the mode is the lead's too, and a fork reports
+  back rather than waits or tells the user anything itself:
+  `docs/llm/persistent-mode.md`). Whatever
   its type's `tools:` leaves out is refused too, by the allowlist check every
   agent's calls go through.
 - **The lead's model and prompt.** The definition inherits (a forking type's

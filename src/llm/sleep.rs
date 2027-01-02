@@ -158,8 +158,7 @@ const BY_INPUT: &str = " by new input";
 const BY_USER: &str = ": the user ended this wait";
 
 /// The call's outcome after `slept`: how the sleep went, for its cell, and
-/// that with the time `now`, for the model — the only clock it is given
-/// while its turn runs on.
+/// that with the time `now`, for the model: what it waited for is often a time.
 fn report(end: End, slept: Duration, now: &str) -> ToolOutcome {
     let slept = spelled(slept);
     let went = match end {
