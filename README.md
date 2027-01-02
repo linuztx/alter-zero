@@ -217,6 +217,7 @@ Connect to a supported subscription service, API provider, or local model server
 | **GitHub Copilot** | Subscription, using a one-time device code. | Model capabilities, including context window, vision, and reasoning levels, come from Copilot. |
 | **Anthropic** | API key or account sign-in through the Anthropic Console. | Usage is billed to your API organisation with either method. |
 | **OpenRouter** | API key. | Access models from multiple providers through one account. |
+| **MartLLM** | API key. | Open-weight and uncensored models served by third-party sellers on [MartLLM](https://martllm.com)'s marketplace, billed from one prepaid balance. |
 | **Ollama** | Local model: enter your server's address, which is tested before it's saved; no key required. | Run inference on your own machine with locally hosted models. |
 | **LM Studio** | Local model: enter your server's address, tested the same way; a token only if the server requires one. | Run the models you downloaded in [LM Studio](https://lmstudio.ai/download); start its server first. |
 | **Llama.cpp** | Local model: enter your `llama-server`'s address, tested the same way; a key only if you started it with one. | Run any GGUF model with [llama.cpp](https://llama.app), or a whole folder of them. Its [context window and thinking levels](docs/providers/llama-cpp.md) are read from the server. |
