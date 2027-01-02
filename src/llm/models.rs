@@ -163,6 +163,7 @@ fn entry_of(record: &serde_json::Value, provider: &str) -> Option<ModelEntry> {
     if !is_callable(record) {
         return None;
     }
+    let id = super::llamacpp::model_id(record, id);
     let display_name = record
         .get("name")
         .or_else(|| record.get("display_name"))
@@ -386,7 +387,7 @@ fn flat_reasoning(record: &serde_json::Value) -> Option<ReasoningSupport> {
 /// The efforts a provider's list of level labels names, canonically ordered
 /// and deduplicated, and whether it offers `"none"` — the off switch, which
 /// is not a rung.
-fn listed_efforts(labels: &[&str]) -> (Vec<ReasoningEffort>, bool) {
+pub(super) fn listed_efforts(labels: &[&str]) -> (Vec<ReasoningEffort>, bool) {
     let mut efforts: Vec<ReasoningEffort> = labels
         .iter()
         .filter_map(|label| ReasoningEffort::parse(label))
@@ -437,6 +438,11 @@ fn is_callable(record: &serde_json::Value) -> bool {
             None | Some("llm" | "vlm")
         );
     }
+    // A llama.cpp router lists what it has not finished downloading, and
+    // models that answer in something other than text.
+    if super::llamacpp::is_record(record) {
+        return super::llamacpp::can_chat(record);
+    }
     // The ChatGPT backend marks a record it does not want offered at all
     // (`docs/providers/chatgpt.md`). `hide` only means "not a headline model" — it is
     // still selectable, so only `none` is filtered.
@@ -465,7 +471,7 @@ fn is_callable(record: &serde_json::Value) -> bool {
 /// accepted"; a Venice record with `supportsReasoningEffort` and no
 /// `reasoningEffortOptions` names none) — the three levels every
 /// effort-taking provider accepts.
-const DEFAULT_EFFORTS: [ReasoningEffort; 3] = [
+pub(super) const DEFAULT_EFFORTS: [ReasoningEffort; 3] = [
     ReasoningEffort::Low,
     ReasoningEffort::Medium,
     ReasoningEffort::High,
@@ -834,6 +840,9 @@ fn context_window_of(record: &serde_json::Value) -> Option<u64> {
     if is_lmstudio_record(record) {
         return lmstudio_loaded_context(record);
     }
+    if super::llamacpp::is_record(record) {
+        return super::llamacpp::window(record);
+    }
     let raw = record
         .get("context_length")
         .and_then(serde_json::Value::as_u64)
@@ -1126,6 +1135,10 @@ pub fn fetch_models(cfg: &ModelConfig, cancel: &CancelToken) -> Result<Vec<Model
         return ollama_catalog(&client, cfg, &auth, &base, &body, cancel);
     }
     let mut models = parse_listing(&body, &cfg.provider_id, super::meta::serves(cfg))?;
+    if cfg.wire_api == super::WireApi::Chat && super::llamacpp::may_list(&body) {
+        let base = auth.base.as_deref().unwrap_or(&cfg.api_base);
+        read_llamacpp_props(cfg, base, &body, &mut models, &get)?;
+    }
     // Whether a listing's word on speed is the one to go by is its wire's to
     // say (`docs/llm/fast-mode.md` *Detection*).
     for model in &mut models {
@@ -1133,6 +1146,62 @@ pub fn fetch_models(cfg: &ModelConfig, cancel: &CancelToken) -> Result<Vec<Model
         model.service_tiers = fast_mode::offered(cfg.wire_api, &model.id, listed);
     }
     catalog_or_error(models, cfg.auth)
+}
+
+/// Fill a llama.cpp listing's rows in from `/props`, which alone knows
+/// whether a model can think (`docs/providers/llama-cpp.md` *What `/model`
+/// lists*), and which a build from before `/v1/models` named windows and
+/// modalities has to be asked for those too. `base` is the chat base and
+/// `body` the listing `models` was read from.
+///
+/// A model a router has not loaded has no props, and asking would load it:
+/// its thinking is left **unread** ([`ReasoningSupport::unread`]), for the
+/// session to read once the model has run. So is that of a server that did
+/// not manage to answer, where one that has no such page has said all it
+/// will.
+///
+/// # Errors
+/// A refused credential — an older build lists its models to anyone and
+/// keeps everything else behind its key, so this is the listing's first
+/// sign of it — or a cancelled fetch. Nothing else costs a row.
+fn read_llamacpp_props(
+    cfg: &ModelConfig,
+    base: &str,
+    body: &str,
+    models: &mut [ModelEntry],
+    get: &dyn Fn(&str) -> Result<String>,
+) -> Result<()> {
+    use super::llamacpp::{Props, PropsAt, listed, props_url};
+    let unread = || {
+        (cfg.reasoning_param == super::ReasoningParam::ReasoningEffort)
+            .then(ReasoningSupport::unread)
+    };
+    for served in listed(body) {
+        let Some(row) = models.iter_mut().find(|row| row.id == served.id) else {
+            continue;
+        };
+        let PropsAt::Path(path) = served.props else {
+            row.reasoning = unread();
+            continue;
+        };
+        match get(&props_url(base, &path)) {
+            Ok(body) => {
+                let props = Props::parse(&body);
+                row.context = row.context.or_else(|| props.window());
+                row.vision = row.vision.or_else(|| props.vision());
+                row.reasoning = props.reasoning(cfg.reasoning_param);
+            }
+            Err(
+                refused @ (LlmError::Cancelled
+                | LlmError::Api {
+                    status: 401 | 403, ..
+                }),
+            ) => return Err(refused),
+            Err(LlmError::Api { status: 404, .. }) => {}
+            Err(_) => row.reasoning = unread(),
+        }
+    }
+    Ok(())
 }
 
 /// An xAI catalog out of its two listings' answers (`docs/providers/xai.md` *What
@@ -3432,6 +3501,284 @@ mod tests {
         let err = fetch_models(&cfg, &CancelToken::new()).unwrap_err();
         assert!(matches!(err, LlmError::Api { status: 404, .. }), "{err:?}");
         assert_eq!(*seen.lock().unwrap(), ["/v1/models"]);
+    }
+
+    // --- llama.cpp's listing (docs/providers/llama-cpp.md) ---
+
+    /// `llama-server -m <path> --mmproj …`'s own `/v1/models`, trimmed: the
+    /// Ollama-shaped `models` twin beside `data`, and no `status`, which only
+    /// a router's records carry.
+    const LLAMACPP_ONE: &str = r#"{"models":[{"name":"/models/Qwen3.5-2B-Q4_K_M.gguf",
+        "model":"/models/Qwen3.5-2B-Q4_K_M.gguf","type":"model",
+        "capabilities":["completion","multimodal"]}],"object":"list",
+      "data":[{"id":"/models/Qwen3.5-2B-Q4_K_M.gguf","aliases":[],"tags":[],"object":"model",
+        "architecture":{"input_modalities":["text","image","video"],"output_modalities":["text"]},
+        "created":1798860475,"owned_by":"llamacpp",
+        "meta":{"vocab_type":2,"n_vocab":248320,"n_ctx":32768,"n_ctx_train":262144}}]}"#;
+
+    /// A router's `/v1/models`, trimmed: one model loaded, one not, one still
+    /// downloading, one whose download was given up, and one that answers
+    /// with decisions rather than text.
+    const LLAMACPP_ROUTER: &str = r#"{"data":[
+        {"id":"ggml-org/gemma-4-e4b-it-GGUF:Q4_K_M","object":"model","owned_by":"llamacpp",
+         "status":{"value":"loaded","args":["llama-server"]},
+         "architecture":{"input_modalities":["text","image"],"output_modalities":["text"]},
+         "context_length":32768,"meta":{"n_ctx":32768,"n_ctx_train":131072}},
+        {"id":"Qwen3.5-0.8B","object":"model","owned_by":"llamacpp",
+         "status":{"value":"unloaded","args":["llama-server","--ctx-size","16384"],
+           "preset":"[Qwen3.5-0.8B]\nctx-size = 16384\n"},
+         "architecture":{"input_modalities":["text"],"output_modalities":["text"]},
+         "context_length":16384},
+        {"id":"on-its-way","object":"model","owned_by":"llamacpp",
+         "status":{"value":"downloading","progress":{}}},
+        {"id":"given-up","object":"model","owned_by":"llamacpp",
+         "status":{"value":"incomplete","args":[]}},
+        {"id":"decider","object":"model","owned_by":"llamacpp","status":{"value":"unloaded"},
+         "architecture":{"input_modalities":["text"],"output_modalities":["decisions"]},
+         "context_length":8192}
+      ],"object":"list"}"#;
+
+    /// `/props` of a model whose chat template has a thinking switch and no
+    /// levels (Qwen3.5), trimmed.
+    const LLAMACPP_PROPS_SWITCH: &str = r#"{"default_generation_settings":{"n_ctx":32768},
+        "modalities":{"vision":true,"video":true,"audio":false},
+        "chat_template":"{%- if enable_thinking is defined and enable_thinking is true %}",
+        "chat_template_caps":{"supports_reasoning_effort":false,
+            "reasoning_effort_levels":[],"reasoning_effort_rejected":[]}}"#;
+
+    fn llamacpp(port: u16) -> ModelConfig {
+        let mut cfg = ModelConfig::fallback();
+        cfg.provider_id = "llamacpp".to_string();
+        cfg.auth = crate::llm::AuthScheme::OptionalKey;
+        cfg.reasoning_param = crate::llm::ReasoningParam::ReasoningEffort;
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_model_base = cfg.api_base.clone();
+        cfg
+    }
+
+    #[test]
+    fn a_llama_cpp_model_has_the_window_it_runs_with_not_the_one_it_was_trained_for() {
+        // `meta.n_ctx` is what one request may fill — `--ctx-size` shared out
+        // among the slots — and `n_ctx_train` beside it eight times that.
+        let models = parse_models(LLAMACPP_ONE, "llamacpp").unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].context, Some(32_768));
+        assert_eq!(models[0].vision, Some(true));
+        let bare = LLAMACPP_ONE.replace(r#""n_ctx":32768,"#, "");
+        let models = parse_models(&bare, "llamacpp").unwrap();
+        assert_eq!(models[0].context, None, "never the trained maximum");
+    }
+
+    #[test]
+    fn a_llama_cpp_model_named_by_its_file_is_called_by_the_files_name() {
+        // `-m` names the model by the path it was loaded from, which would
+        // fill a picker row and the footer. A server running one model
+        // answers any name, so the file's own is the better one.
+        let named = |id: &str| {
+            let body = LLAMACPP_ONE.replace("/models/Qwen3.5-2B-Q4_K_M.gguf", id);
+            let models = parse_models(&body, "llamacpp").unwrap();
+            assert_eq!(models[0].display_name, models[0].id);
+            models[0].id.clone()
+        };
+        assert_eq!(named("/models/Qwen3.5-2B-Q4_K_M.gguf"), "Qwen3.5-2B-Q4_K_M");
+        assert_eq!(named("Qwen3.5-2B-Q4_K_M.gguf"), "Qwen3.5-2B-Q4_K_M");
+        assert_eq!(named(r"C:\\models\\gemma.GGUF"), "gemma");
+        assert_eq!(
+            named("../Kimi/Kimi-K3-UD-IQ1_S-00001-of-00006.gguf"),
+            "Kimi-K3-UD-IQ1_S"
+        );
+        // A name the server was given is kept as it is.
+        assert_eq!(
+            named("unsloth/Qwen3.5-2B-GGUF:Q4_K_M"),
+            "unsloth/Qwen3.5-2B-GGUF:Q4_K_M"
+        );
+        assert_eq!(named("my-alias"), "my-alias");
+        // A router loads the model a request names, so its names are sent as
+        // listed, whatever they look like.
+        let routed = LLAMACPP_ROUTER.replace("Qwen3.5-0.8B\",\"object", "/m/a.gguf\",\"object");
+        let models = parse_models(&routed, "llamacpp").unwrap();
+        assert!(models.iter().any(|m| m.id == "/m/a.gguf"), "{models:?}");
+        // Another server's path-like id is its own business.
+        let other = LLAMACPP_ONE.replace(r#""owned_by":"llamacpp""#, r#""owned_by":"me""#);
+        let models = parse_models(&other, "x").unwrap();
+        assert_eq!(models[0].id, "/models/Qwen3.5-2B-Q4_K_M.gguf");
+    }
+
+    #[test]
+    fn a_llama_cpp_router_offers_the_models_that_can_answer_a_chat() {
+        let models = parse_models(LLAMACPP_ROUTER, "llamacpp").unwrap();
+        let rows: Vec<(&str, Option<u64>, Option<bool>)> = models
+            .iter()
+            .map(|m| (m.id.as_str(), m.context, m.vision))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Qwen3.5-0.8B", Some(16_384), Some(false)),
+                (
+                    "ggml-org/gemma-4-e4b-it-GGUF:Q4_K_M",
+                    Some(32_768),
+                    Some(true)
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_llama_cpp_models_thinking_is_read_from_the_servers_props() {
+        let (port, seen) = serve(|path| match path {
+            "/v1/models" => ("200 OK", LLAMACPP_ONE),
+            "/props" => ("200 OK", LLAMACPP_PROPS_SWITCH),
+            _ => ("404 Not Found", "{}"),
+        });
+        let models = fetch_models(&llamacpp(port), &CancelToken::new()).expect("listed");
+        assert_eq!(*seen.lock().unwrap(), ["/v1/models", "/props"]);
+        let support = models[0].reasoning.clone().expect("it can think");
+        assert_eq!(support.modes(), [ThinkingMode::Off, ThinkingMode::On]);
+        assert!(support.descriptions.is_some(), "its record was read");
+    }
+
+    #[test]
+    fn a_llama_cpp_template_s_own_levels_are_the_ladder() {
+        // gpt-oss, trimmed: three levels and no switch, so nothing that turns
+        // its thinking off is offered.
+        let (port, _) = serve(|path| match path {
+            "/v1/models" => ("200 OK", LLAMACPP_ONE),
+            _ => (
+                "200 OK",
+                r#"{"chat_template":"{{ reasoning_effort }}","chat_template_caps":{
+                    "supports_reasoning_effort":true,
+                    "reasoning_effort_levels":["low","medium","high"],
+                    "reasoning_effort_rejected":["minimal"]}}"#,
+            ),
+        });
+        let models = fetch_models(&llamacpp(port), &CancelToken::new()).expect("listed");
+        let support = models[0].reasoning.clone().expect("it can think");
+        assert_eq!(
+            support.efforts,
+            [
+                ReasoningEffort::Low,
+                ReasoningEffort::Medium,
+                ReasoningEffort::High
+            ]
+        );
+        assert!(!support.can_disable);
+    }
+
+    #[test]
+    fn a_llama_cpp_template_that_lists_no_levels_it_takes_offers_the_usual_three() {
+        // A build from before October 2026 says that the template takes a
+        // level and not which, and one that takes `none` can be turned off.
+        let (port, _) = serve(|path| match path {
+            "/v1/models" => ("200 OK", LLAMACPP_ONE),
+            _ => (
+                "200 OK",
+                r#"{"chat_template":"{{ enable_thinking }}{{ reasoning_effort }}",
+                    "chat_template_caps":{"supports_reasoning_effort":true}}"#,
+            ),
+        });
+        let models = fetch_models(&llamacpp(port), &CancelToken::new()).expect("listed");
+        let support = models[0].reasoning.clone().expect("it can think");
+        assert_eq!(support.efforts, DEFAULT_EFFORTS);
+        assert!(support.can_disable);
+    }
+
+    #[test]
+    fn a_llama_cpp_model_with_no_thinking_to_steer_offers_none() {
+        let (port, _) = serve(|path| match path {
+            "/v1/models" => ("200 OK", LLAMACPP_ONE),
+            _ => (
+                "200 OK",
+                r#"{"chat_template":"{{ messages }}","chat_template_caps":{}}"#,
+            ),
+        });
+        let models = fetch_models(&llamacpp(port), &CancelToken::new()).expect("listed");
+        assert_eq!(models[0].reasoning, None);
+    }
+
+    #[test]
+    fn an_older_llama_cpp_s_props_fill_in_what_its_listing_leaves_out() {
+        // A listing from before `meta.n_ctx` and `architecture`.
+        let (port, _) = serve(|path| match path {
+            "/v1/models" => (
+                "200 OK",
+                r#"{"object":"list","data":[{"id":"gemma","object":"model",
+                    "owned_by":"llamacpp","meta":{"n_ctx_train":131072}}]}"#,
+            ),
+            _ => ("200 OK", LLAMACPP_PROPS_SWITCH),
+        });
+        let models = fetch_models(&llamacpp(port), &CancelToken::new()).expect("listed");
+        assert_eq!(models[0].context, Some(32_768));
+        assert_eq!(models[0].vision, Some(true));
+    }
+
+    #[test]
+    fn a_llama_cpp_router_is_asked_about_loaded_models_only_and_loads_none() {
+        // `autoload=false`: reading a model's facts never loads it, and one
+        // that is not loaded has none to read. Its thinking is unread rather
+        // than absent: on and off are offered, to be read once it has run.
+        let (port, seen) = serve(|path| match path {
+            "/v1/models" => ("200 OK", LLAMACPP_ROUTER),
+            path if path.starts_with("/props?") => ("200 OK", LLAMACPP_PROPS_SWITCH),
+            _ => ("404 Not Found", "{}"),
+        });
+        let models = fetch_models(&llamacpp(port), &CancelToken::new()).expect("listed");
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                "/v1/models",
+                "/props?model=ggml-org%2Fgemma-4-e4b-it-GGUF%3AQ4_K_M&autoload=false"
+            ]
+        );
+        let unloaded = models[0].reasoning.clone().expect("unread, not absent");
+        assert_eq!(unloaded.modes(), [ThinkingMode::Off, ThinkingMode::On]);
+        assert_eq!(unloaded.descriptions, None, "nobody has read its record");
+        let loaded = models[1].reasoning.clone().expect("it can think");
+        assert!(loaded.descriptions.is_some());
+    }
+
+    #[test]
+    fn a_llama_cpp_server_that_keeps_its_props_still_lists_its_models() {
+        let (port, _) = serve(|path| match path {
+            "/v1/models" => ("200 OK", LLAMACPP_ONE),
+            _ => ("404 Not Found", "{}"),
+        });
+        let models = fetch_models(&llamacpp(port), &CancelToken::new()).expect("listed");
+        assert_eq!(models[0].context, Some(32_768));
+        assert_eq!(models[0].reasoning, None);
+    }
+
+    #[test]
+    fn a_llama_cpp_server_wanting_a_key_says_so_even_where_its_listing_is_public() {
+        // Older builds answer `/v1/models` to anyone and refuse the chat: a
+        // `/login` test that passed without asking for the key left every
+        // turn to fail on it.
+        let (port, _) = serve(|path| match path {
+            "/v1/models" => ("200 OK", LLAMACPP_ONE),
+            _ => (
+                "401 Unauthorized",
+                r#"{"error":{"message":"Invalid API Key","type":"authentication_error","code":401}}"#,
+            ),
+        });
+        let err = fetch_models(&llamacpp(port), &CancelToken::new()).unwrap_err();
+        assert!(matches!(err, LlmError::Api { status: 401, .. }), "{err:?}");
+    }
+
+    #[test]
+    fn a_llama_cpp_under_a_block_of_the_users_own_gets_levels_only_where_it_sends_them() {
+        // The server reads `reasoning_effort` and ignores the `reasoning`
+        // object a block asks for by default, so a level would change
+        // nothing. The window is a fact either way.
+        let (port, _) = serve(|path| match path {
+            "/v1/models" => ("200 OK", LLAMACPP_ONE),
+            _ => ("200 OK", LLAMACPP_PROPS_SWITCH),
+        });
+        let mut cfg = llamacpp(port);
+        cfg.provider_id = "gpu-box".to_string();
+        cfg.reasoning_param = crate::llm::ReasoningParam::Reasoning;
+        let models = fetch_models(&cfg, &CancelToken::new()).expect("listed");
+        assert_eq!(models[0].reasoning, None);
+        assert_eq!(models[0].context, Some(32_768));
     }
 
     #[test]

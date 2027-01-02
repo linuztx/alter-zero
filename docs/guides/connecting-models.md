@@ -28,11 +28,12 @@ shows `dummy_model_name`.
 | Ollama Cloud | Sign in with an API key | A key from [ollama.com](https://ollama.com/settings/keys) |
 | OpenRouter | Sign in with an API key | A key from [OpenRouter](https://openrouter.ai/workspaces/default/keys) |
 | Venice | Sign in with an API key | A key from [Venice](https://venice.ai/settings/api) |
+| Llama.cpp | Sign in with a local model | [llama.cpp](https://llama.app)'s `llama-server` running on this or another machine |
 | LM Studio | Sign in with a local model | [LM Studio](https://lmstudio.ai/download) running its server |
 | Ollama | Sign in with a local model | [Ollama](https://ollama.com/download) running on this or another machine |
 
-Anything else that speaks the OpenAI API, such as Groq, DeepSeek, llama.cpp or
-vLLM, can be added in a file of your own: see
+Anything else that speaks the OpenAI API, such as Groq, DeepSeek or vLLM, can
+be added in a file of your own: see
 [Add your own provider](#add-your-own-provider).
 
 The first page counts what you have already connected in each list and names
@@ -102,14 +103,21 @@ Saving a key doesn't switch models either: pick one with `/model` next.
 
 ## Connect a local model
 
-Start the server first: in LM Studio, start it from the Developer tab or with
-`lms server start`; for Ollama, run `ollama serve` or open the Ollama app.
+Start the server first, and keep it running:
 
-1. Run `/login`, choose **Sign in with a local model**, and pick LM Studio or
-   Ollama.
-2. The address field shows the default, `http://127.0.0.1:1234` for LM Studio
-   or `http://127.0.0.1:11434` for Ollama. Press **Enter** to use it, or type
-   another, such as `gpu-box:1234` for a server on another machine.
+| Server | How to start it | Its address |
+| --- | --- | --- |
+| Llama.cpp | `llama-server -m model.gguf --ctx-size 32768` | `http://127.0.0.1:9931` |
+| LM Studio | The Developer tab, or `lms server start` | `http://127.0.0.1:1234` |
+| Ollama | The Ollama app, or `ollama serve` | `http://127.0.0.1:11434` |
+
+Then connect to it:
+
+1. Run `/login`, choose **Sign in with a local model**, and pick your server.
+2. The field shows the address above. Press **Enter** to use it, or type
+   another, such as `gpu-box:1234` for a server on another machine. For one
+   behind a reverse proxy, type the whole API address with its path, such as
+   `https://proxy.example/llama/v1`.
 3. Alter Zero tests the connection before saving anything, then confirms with
    something like `Connected to LM Studio — 3 models · run /model to pick one`.
 
@@ -122,14 +130,27 @@ Some things to know about local models:
 
 - **Tools.** The agent works by calling tools. If an Ollama model doesn't
   support tool calling, the error says so; pick another model or turn **Tools**
-  off in `/settings`.
+  off in `/settings`. A llama.cpp model whose chat template has no tools may
+  print its calls as text instead, and the answer is the same.
 - **Context length.** Ollama sends each model a context window of up to 32,768
   tokens unless the model's own `num_ctx` or `OLLAMA_CONTEXT_LENGTH` says
   otherwise. In LM Studio, raise the model's context length if Alter Zero
   reports it too small, or load it with
-  `lms load <model> --context-length 32768`.
-- **Thinking.** LM Studio models think as LM Studio is configured, so
-  **Ctrl+T** does nothing for them.
+  `lms load <model> --context-length 32768`. For llama.cpp, restart
+  `llama-server` with a larger `--ctx-size`. The footer picks the new size up
+  after your next message.
+- **Thinking.** **Ctrl+T** offers what the model supports on Ollama and
+  llama.cpp. LM Studio models think as LM Studio is configured, so it does
+  nothing for them.
+- **An older llama.cpp.** A build from before October 2026 listens on port
+  8080, so type `127.0.0.1:8080` in `/login`. An old enough one also needs
+  `--jinja` before its models can call tools.
+- **Several llama.cpp models.** Start `llama-server` with `--models-dir` and a
+  folder of GGUF files instead of `-m`, and `/model` lists them all. The one
+  you pick is loaded by your first message, so that reply takes longer. Add
+  `--ctx-size` to see its context window before then.
+- **A llama.cpp key.** If you started the server with `--api-key`, enter that
+  key when `/login` asks for a token.
 - **Self-signed certificates.** For a server behind HTTPS with its own
   certificate authority, point `ALTER_ZERO_CA_FILE` at the CA certificate (a
   PEM file) before you start Alter Zero.
@@ -246,17 +267,17 @@ Groq now appears under **Sign in with an API key**. Its key is saved as
 `GROQ_API_KEY`: the id in capitals plus `_API_KEY`. Keys never go in this
 file.
 
-A server on your own machine that needs no key, such as llama.cpp or vLLM, takes
+A server on your own machine that needs no key, such as vLLM, takes
 `auth = "optional_key"`. It is then listed under local models and in `/model`
 without a sign-in:
 
 ```toml
-[providers.llamacpp]
-name = "llama.cpp"
+[providers.vllm]
+name = "vLLM"
 auth = "optional_key"
 
-[providers.llamacpp.kwargs]
-api_base = "http://localhost:8080/v1"   # vLLM: http://localhost:8000/v1
+[providers.vllm.kwargs]
+api_base = "http://localhost:8000/v1"
 ```
 
 A block that uses a built-in provider's id changes only the keys it sets, for
@@ -287,6 +308,7 @@ alter-zero
 | ClinePass | `cline_pass` | `CLINE_ACCOUNT_REFRESH_TOKEN` |
 | GitHub Copilot | `github_copilot` | `GITHUB_COPILOT_TOKEN` |
 | Google Antigravity | `antigravity` | `ANTIGRAVITY_REFRESH_TOKEN` |
+| Llama.cpp | `llamacpp` | `LLAMACPP_HOST` for the address; `LLAMACPP_API_KEY` if it needs one |
 | LM Studio | `lmstudio` | `LMSTUDIO_HOST` for the address; `LM_API_TOKEN` if it needs one |
 | Meta | `meta` | `META_API_KEY` |
 | Meta Muse | `meta_muse` | `META_MUSE_IDENTITY_TOKEN` |
@@ -295,6 +317,12 @@ alter-zero
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` |
 | Venice | `venice` | `VENICE_API_KEY` |
 | xAI Grok | `xai_grok` | `XAI_GROK_REFRESH_TOKEN` |
+
+A local server needs no key, so its provider and model are enough:
+
+```bash
+ALTER_ZERO_PROVIDER=llamacpp ALTER_ZERO_MODEL="your-model" alter-zero
+```
 
 How these combine with what `/login` saved:
 

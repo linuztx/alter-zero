@@ -1,7 +1,7 @@
 //! Local model servers — the pure half of `/login`'s **Sign in with a local
 //! model** (`docs/providers/local-models.md`): the address grammar a host typed into
 //! its field is read in, for a server that speaks chat completions (LM
-//! Studio, or a llama.cpp / vLLM a user described in their own file —
+//! Studio, llama.cpp, or a vLLM a user described in their own file —
 //! Ollama's own grammar is [`super::ollama::host_url`]), and the sentences a
 //! connection test answers with ([`verdict`]), which a session's request
 //! refused by a stopped server on this machine is answered with too
@@ -210,6 +210,9 @@ pub fn verdict(name: &str, server: &str, result: &Result<Vec<ModelEntry>>) -> Ve
         LlmError::Api { status: 404, .. } | LlmError::Decode(_) => {
             format!("{server} answered, but not as {name} — check the address and port.")
         }
+        LlmError::Api { status, body } if loading(*status, body) => {
+            format!("{}, then test again.", still_loading(name, server))
+        }
         LlmError::Api { .. } => format!("{name} at {server} answered {error}"),
         LlmError::Unreachable { message, .. } => connect_failure(name, server, message),
         LlmError::Http(message) if timed_out(message) => no_answer(server),
@@ -236,9 +239,73 @@ pub fn refused_advice(name: &str, base: &str, message: &str) -> Option<String> {
 /// tokens, which is not enough.`).
 const OVERFLOW_TELLS: [&str; 2] = ["greater than the context length", "context length of only"];
 
+/// `llama-server`'s words for a prompt longer than its window
+/// (`docs/providers/llama-cpp.md`): the error's type, and its message, which
+/// is all an error frame inside a stream leaves of it.
+const LLAMACPP_OVERFLOW_TELLS: [&str; 2] = [
+    "exceed_context_size_error",
+    "exceeds the available context size",
+];
+
+/// The smallest window the advice names: an agent's instructions and tools
+/// are several thousand tokens before the first message.
+const LLAMACPP_MIN_CTX_SIZE: u64 = 32_768;
+
+/// The advice for a prompt `llama-server` had no room for, or `None` for any
+/// other refusal. Its message counts both sides (`request (6010 tokens)
+/// exceeds the available context size (4096 tokens)`); an older build's does
+/// not, with the counts in fields beside it. The size named is a power of two
+/// with room for the conversation and half as much again.
+fn llamacpp_overflow(model: &str, body: &str) -> Option<String> {
+    if !LLAMACPP_OVERFLOW_TELLS
+        .iter()
+        .any(|tell| body.contains(tell))
+    {
+        return None;
+    }
+    let count =
+        |said: &str, field: &str| count_after(body, said).or_else(|| count_after(body, field));
+    let window = count("context size (", r#""n_ctx":"#).map_or_else(
+        || " too small".to_string(),
+        |tokens| format!(" of {tokens} tokens, too small"),
+    );
+    let size = count("request (", r#""n_prompt_tokens":"#)
+        .and_then(|needs| {
+            needs
+                .saturating_mul(3)
+                .div_ceil(2)
+                .checked_next_power_of_two()
+        })
+        .unwrap_or_default()
+        .max(LLAMACPP_MIN_CTX_SIZE);
+    Some(format!(
+        "{model} is running with a context window{window} for this conversation — restart \
+         llama-server with a larger one (`--ctx-size {size}`), then try again."
+    ))
+}
+
+/// The number right after `lead` in `text`.
+fn count_after(text: &str, lead: &str) -> Option<u64> {
+    let rest = text.split_once(lead)?.1;
+    let digits = rest.find(|c: char| !c.is_ascii_digit())?;
+    rest[..digits].parse().ok()
+}
+
+/// Does a refusal say the server is up and its model is not in memory yet?
+/// `llama-server` listens first and answers everything this way until then.
+fn loading(status: u16, body: &str) -> bool {
+    status == 503 && body.contains("Loading model")
+}
+
+/// The start of the sentence for a server still [`loading`].
+fn still_loading(name: &str, server: &str) -> String {
+    format!("{name} at {server} is still loading its model — wait a moment")
+}
+
 /// The advice for a session's request that a keyless server refused, in words
 /// that say what to do (`docs/providers/local-models.md`): a prompt longer than the
-/// context LM Studio loaded `model` with, and a token the server wants.
+/// context LM Studio loaded `model` with or llama.cpp runs it with, a model
+/// still on its way into memory, and a token the server wants.
 /// `None` keeps the server's own body, which for everything else is the best
 /// account. `name` is the provider's label and `base` its chat base.
 #[must_use]
@@ -256,6 +323,13 @@ pub fn refusal_advice(
              its context length in LM Studio, or load it with `lms load {model} \
              --context-length 32768`, then try again."
         ));
+    }
+    if let Some(advice) = llamacpp_overflow(model, body) {
+        return Some(advice);
+    }
+    if loading(status, body) {
+        let server = server_label(base)?;
+        return Some(format!("{}, then try again.", still_loading(name, &server)));
     }
     if matches!(status, 401 | 403) {
         let server = server_label(base)?;
@@ -600,6 +674,109 @@ mod tests {
             advice("Model unloaded."),
             None,
             "any other refusal keeps its words"
+        );
+    }
+
+    #[test]
+    fn a_prompt_longer_than_llama_cpps_context_says_how_to_start_it() {
+        // llama-server's own refusal, which names both counts: the window is
+        // `--ctx-size`, set where the server was started.
+        let advice = |needs: u64, window: u64| {
+            let body = format!(
+                r#"{{"error":{{"code":400,"message":"request ({needs} tokens) exceeds the available context size ({window} tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":{needs},"n_ctx":{window}}}}}"#
+            );
+            refusal_advice(
+                "Llama.cpp",
+                "http://127.0.0.1:9931/v1",
+                "Qwen3.5-2B",
+                400,
+                &body,
+            )
+        };
+        assert_eq!(
+            advice(6010, 4096).as_deref(),
+            Some(
+                "Qwen3.5-2B is running with a context window of 4096 tokens, too small for this \
+                 conversation — restart llama-server with a larger one (`--ctx-size 32768`), \
+                 then try again."
+            )
+        );
+        // The size named always has room for the conversation and a reply.
+        for (needs, size) in [(33_000, "65536"), (60_000, "131072")] {
+            let text = advice(needs, 32_768).unwrap();
+            assert!(text.contains(&format!("`--ctx-size {size}`")), "{text}");
+        }
+    }
+
+    #[test]
+    fn llama_cpps_overflow_is_known_by_its_words_alone() {
+        // An error frame inside a stream reaches the client as its message,
+        // with no type or count beside it, and a block of the user's own may
+        // have any name.
+        let advice =
+            |body: &str| refusal_advice("GPU box", "http://gpu-box:9931/v1", "coder", 0, body);
+        assert_eq!(
+            advice(
+                "request (10018 tokens) exceeds the available context size (2048 tokens), try \
+                 increasing it"
+            )
+            .as_deref(),
+            Some(
+                "coder is running with a context window of 2048 tokens, too small for this \
+                 conversation — restart llama-server with a larger one (`--ctx-size 32768`), \
+                 then try again."
+            )
+        );
+        assert_eq!(
+            advice("the request exceeds the available context size, try increasing it").as_deref(),
+            Some(
+                "coder is running with a context window too small for this conversation — \
+                 restart llama-server with a larger one (`--ctx-size 32768`), then try again."
+            )
+        );
+        // A build of October 2025 leaves the counts out of its message and
+        // sends them beside it.
+        assert_eq!(
+            advice(
+                r#"{"error":{"code":400,"message":"the request exceeds the available context size, try increasing it","type":"exceed_context_size_error","n_prompt_tokens":40000,"n_ctx":8192}}"#
+            )
+            .as_deref(),
+            Some(
+                "coder is running with a context window of 8192 tokens, too small for this \
+                 conversation — restart llama-server with a larger one (`--ctx-size 65536`), \
+                 then try again."
+            )
+        );
+    }
+
+    #[test]
+    fn a_server_still_loading_its_model_is_waited_for_not_mistaken() {
+        // llama-server listens before its model is in memory, and answers
+        // everything 503 until then.
+        let body = r#"{"error":{"message":"Loading model","type":"unavailable_error","code":503}}"#;
+        let loading = Err(LlmError::Api {
+            status: 503,
+            body: body.to_string(),
+        });
+        assert_eq!(
+            verdict("Llama.cpp", "127.0.0.1:9931", &loading),
+            Verdict::Failed(
+                "Llama.cpp at 127.0.0.1:9931 is still loading its model — wait a moment, then \
+                 test again."
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            refusal_advice("Llama.cpp", "http://127.0.0.1:9931/v1", "m", 503, body).as_deref(),
+            Some(
+                "Llama.cpp at 127.0.0.1:9931 is still loading its model — wait a moment, then \
+                 try again."
+            )
+        );
+        // Any other 503 keeps the server's words.
+        assert_eq!(
+            refusal_advice("Llama.cpp", "http://127.0.0.1:9931/v1", "m", 503, "busy"),
+            None
         );
     }
 
