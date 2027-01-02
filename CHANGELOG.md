@@ -67,6 +67,10 @@ release heading when a version is cut.
 - **A corrected command gets a fair look in auto mode.** Once the safety check had
   stopped a command, it mostly stopped the corrected one too, and then the next
   step you had asked for. It is told now why it stopped the first.
+- **The agent is told when a subagent goes back to work.** A message the agent
+  sent as a subagent was writing its last reply started it again without a word,
+  so what it had just been asked for was taken as done. The agent hears of it now,
+  and you see `Agent "…" is running again`.
 - **A `-p` run prints its answer when a summary lands right behind it.** In a
   conversation with a `/goal`, a background summary that finished as the run did
   left the output empty, with exit status 0.

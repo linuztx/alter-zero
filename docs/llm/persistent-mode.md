@@ -410,7 +410,8 @@ in. Routine progress needs no call: that is the text beside the next one.
 - **What the user had already written is no reply to it.** A "yes, go on" to
   something else would be the next thing the model reads after its question, and
   would pass for the answer. So the messages that wait as one of its own is sent
-  are marked (`SteerQueue::cross`, `QueuedMessage::crossed`), and a note goes in
+  are marked (`SteerQueue::cross`, `QueuedMessage::crossed`), those held for the
+  next turn with Tab or with a picture as well (`App::cross_queued`), and a note goes in
   ahead of them: `The user wrote their next message before they saw the last one
   you sent them.` It is said as they are read, in the turn or as the next one
   opens on them, and never in the call's answer. The user can take a message
@@ -429,7 +430,8 @@ in. Routine progress needs no call: that is the text beside the next one.
   hears the message, and a `-p` run prints it. Only the tick that finishes the
   task list may stand beside it or behind it, and what the model says with that is
   a newer last word. A task left open is still to do, on a list from an earlier
-  turn as well, and an empty reply is asked for again. Any other call brings back
+  turn as well, and an empty reply is asked for again, once: a model that waits
+  for the user says its message again, and would do so each time. Any other call brings back
   something to answer for, and so does a hook with words on the message itself: a
   goal marked complete asks for a report.
 - **It asks no permission**, is no action to that reviewer, which is told only
@@ -559,6 +561,9 @@ first one's.
   itself: a goal's next round, or one that a command in the background woke. The
   model reads the user's answer as ever, but auto mode's reviewer is shown it
   bare, and asks once more than it had to.
+- Messages sent together before a question can be rewound one at a time. Back at
+  the second of two, the note ahead of them still counts both, so the model takes
+  what is written there instead for one from before the question, and asks again.
 - A model told to use 24 hours is thorough with a small task as well, and that
   costs: nothing says how long a task is worth but what the user asks for.
 - Turning the mode on mid-turn does not reach the turn already running.

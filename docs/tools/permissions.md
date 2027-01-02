@@ -920,7 +920,8 @@ out the second question while the first one stayed. One model then let the
 release through in eight tries of eight. Text with no question sent before it is
 never shown, whatever it asks: the next step can have written over it before the
 user read it. A reply typed once the turn is over is shown with both too, or
-with only what the turn said last where the agent worked between them.
+with only what the turn said last where the agent worked between them. To wait,
+to read the clock and to look a tool up is no work.
 
 A session that `/cd` or `/worktree` has moved says so at the point where it
 moved, with the notice the agent was given (`app::is_moved_notice`):

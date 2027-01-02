@@ -105,7 +105,8 @@ pub struct AgentNotice {
     /// note so the lead knows the conversation was the user's
     /// (`docs/agents/agent-tools.md`).
     pub user_messages: Vec<String>,
-    /// The agent did **not** settle: the user's message started it again
+    /// The agent did **not** settle: the user's message, or one it had yet to
+    /// read (`user_messages` is empty then), started it again
     /// after its run had ended (`docs/agents/agent-tools.md`) — the shell notice's
     /// [`waiting`](super::BackgroundNotice::waiting) twin, a notice that
     /// reports no end. `status` is then how that run had ended — what the
@@ -149,7 +150,12 @@ impl AgentNotice {
     #[must_use]
     pub fn headline(&self) -> String {
         if self.resumed {
-            return format!("Agent \"{}\" was resumed by user", self.description);
+            let again = if self.user_messages.is_empty() {
+                "is running again"
+            } else {
+                "was resumed by user"
+            };
+            return format!("Agent \"{}\" {again}", self.description);
         }
         match self.status {
             AgentStatus::Interrupted => {
@@ -199,7 +205,8 @@ impl AgentNotice {
     }
 
     /// The note of a [`resumed`](Self::resumed) agent: it is working again,
-    /// on the user's word, over the outcome the lead last heard — and the
+    /// on the user's word or on what it was sent too late for the run that
+    /// ended, over the outcome the lead last heard — and the
     /// task is its, so the lead neither redoes the work nor launches a
     /// replacement (`docs/agents/agent-tools.md`).
     fn resumed_text(&self) -> String {
@@ -208,9 +215,14 @@ impl AgentNotice {
             AgentStatus::Interrupted => "was stopped",
             _ => "finished",
         };
+        let why = if self.user_messages.is_empty() {
+            "it had something left to read when"
+        } else {
+            "the user resumed it after"
+        };
         let mut text = format!(
-            "[background agent] Agent \"{}\" ({}) is running again: the user resumed it \
-             after it {after}. It continues its own conversation, and you will be notified \
+            "[background agent] Agent \"{}\" ({}) is running again: {why} it {after}. \
+             It continues its own conversation, and you will be notified \
              with its final response when it finishes. Leave its task to it — don't redo \
              the work or launch another agent for it; if you need its result to go on, \
              agentoutput with `wait` blocks until it finishes.",
@@ -472,7 +484,9 @@ impl App {
     /// settled run (`StreamEvent::Steered` — the continuation its own thread
     /// starts, `docs/input/queue.md`) and starts it again, which the lead, having
     /// heard it end, must hear too — unless it still waits on it in a live
-    /// group, whose result carries the run (`docs/agents/agent-tools.md`).
+    /// group, whose result carries the run (`docs/agents/agent-tools.md`). One of
+    /// the **lead's**, or a note of the agent's own shell, does the same to a
+    /// background agent.
     pub fn apply_agent_event(&mut self, id: &str, event: &StreamEvent) -> Option<AgentNotice> {
         // Every request the session makes is billed, a subagent's included
         // — its background summary's too: the `/context` page's Since launch
@@ -492,16 +506,16 @@ impl App {
         let clock = self.finish_clock();
         let in_live_group = self.in_live_agent_group(id);
         let agent = self.agents.iter_mut().find(|agent| agent.id == id)?;
-        let before = agent.status;
+        let (before, by_lead) = (agent.status, agent.resumed_by_lead);
         let settled = agent.apply_at(event, clock);
         self.agents_generation += 1;
         if !settled {
-            // Reopened, and by the user's message: only theirs is counted
-            // into `user_messages` (the lead's `agentsend` arrives unqueued).
-            let resumed = before.is_final()
-                && !agent.status.is_final()
-                && !agent.user_messages.is_empty()
-                && !in_live_group;
+            // Reopened: by the user's message (only theirs is counted into
+            // `user_messages`), or by what came in too late for the run that
+            // ended, where the lead heard of that end.
+            let unheard = !agent.user_messages.is_empty() || (agent.background && !by_lead);
+            let resumed =
+                before.is_final() && !agent.status.is_final() && unheard && !in_live_group;
             return resumed.then(|| resumed_notice(agent, before, stamp));
         }
         let owed = owes_notice(agent, in_live_group);
@@ -901,6 +915,7 @@ impl App {
         if let Some(agent) = self.agents.iter_mut().find(|agent| agent.id == id) {
             agent.background = true;
             agent.hidden = false;
+            agent.resumed_by_lead = agent.status.is_final();
         }
         self.agents_generation += 1;
     }

@@ -300,6 +300,9 @@ pub struct AgentRun {
     /// Cleared by [`reopen`](Self::reopen), so each notice names its own
     /// run's.
     pub user_messages: Vec<String>,
+    /// The lead's own `agentsend` starts its next run, so nothing need tell it
+    /// that the agent is at work again. Cleared by [`reopen`](Self::reopen).
+    pub resumed_by_lead: bool,
     /// Its live tool calls, front running — the parallel-batch queue shape.
     pub tool_queue: VecDeque<ToolCall>,
     /// The calls it is still **generating** this round, a `write` previewed
@@ -490,6 +493,7 @@ impl AgentRun {
             queued: Vec::new(),
             followups: VecDeque::new(),
             user_messages: Vec::new(),
+            resumed_by_lead: false,
             tool_queue: VecDeque::new(),
             drafts: crate::app::ToolDrafts::default(),
             round_via_toolcall: Vec::new(),
@@ -1357,6 +1361,7 @@ impl AgentRun {
         self.turn_usage_cache_write = 0;
         self.round_reasoning.clear();
         self.user_messages.clear();
+        self.resumed_by_lead = false;
         self.drafts.clear();
         self.compaction = None;
     }

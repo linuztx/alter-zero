@@ -266,8 +266,20 @@ Both ways a user's message reaches a settled agent count: a chat continuation
 started from its session view — Enter, or a Tab follow-up dispatched at its
 settle (`App::agent_chat`) — and a message queued while it wrote its last
 reply, which its own thread continues with (the `Steered` that reopens a
-settled run, folded by `App::apply_agent_event`). None is owed for the lead's
-own `agentsend`, which it knows of; for a member of a foreground group the
+settled run, folded by `App::apply_agent_event`).
+
+**What the lead sent it too late counts as well.** An `agentsend` to an agent
+writing its last reply is answered `Sent to agent …`, and waits for a round that
+never comes, so that the agent's thread starts the next run with it. A note of
+the agent's own background command does the same. The lead had heard only that
+the agent finished, and took what it had just asked for as done, and so did auto
+mode's reviewer (`docs/tools/permissions.md`). For a background agent, whose end
+the lead hears of, that is the same notice with no `user_messages`: `● Agent
+"Build the frontend" is running again`, and in the note `it had something left to
+read when it finished`.
+
+None is owed for the lead's own `agentsend` to a settled agent, which it knows of
+(`AgentRun::resumed_by_lead`); for a member of a foreground group the
 lead still waits on, whose result carries the resumed run and names the
 message; or for a message to an agent still at work, which the lead never
 believed had ended — its completion notice names the message.

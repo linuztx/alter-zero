@@ -1817,6 +1817,50 @@ fn the_leads_own_resume_owes_it_no_resume_notice() {
 }
 
 #[test]
+fn a_message_of_the_leads_read_too_late_tells_it_the_agent_works_again() {
+    // `agentsend` to an agent writing its last reply waits for a round that
+    // never comes, so its own thread starts the next run with it
+    // (docs/input/queue.md). Told of the end alone, the lead would take what it
+    // just asked for as done.
+    let steered = || StreamEvent::Steered {
+        text: "and the docs".into(),
+    };
+    let mut app = launched_background_agents();
+    for _ in 0..2 {
+        let finished = app.apply_agent_event("a1", &StreamEvent::StreamDone);
+        assert!(!finished.expect("a background settle owes a notice").resumed);
+        let notice = app
+            .apply_agent_event("a1", &steered())
+            .expect("it is at work again");
+        assert!(notice.resumed);
+        assert!(notice.user_messages.is_empty());
+        let headline = notice.headline();
+        assert_eq!(headline, "Agent \"Fetch Warsaw weather\" is running again");
+        let text = notice.context_text();
+        assert!(
+            text.contains("is running again: it had something left to read when it finished."),
+            "{text}"
+        );
+        assert!(!text.contains("the user"), "{text}");
+        // One it starts itself it knows of, and only that one.
+        app.apply_agent_event("a1", &StreamEvent::StreamDone);
+        app.resume_agent("a1", "Fetch Warsaw weather", "general-purpose", "p");
+        assert!(app.apply_agent_event("a1", &steered()).is_none());
+    }
+}
+
+#[test]
+fn an_agent_whose_end_owes_no_notice_owes_none_of_going_on() {
+    // The lead had its answer as the call's result, and would never hear of
+    // the end of what it was told had begun.
+    let mut app = failed_foreground_agent();
+    let note = StreamEvent::Steered {
+        text: "[background] note".into(),
+    };
+    assert!(app.apply_agent_event("a1", &note).is_none());
+}
+
+#[test]
 fn a_chat_with_an_agent_still_at_work_owes_no_resume_notice() {
     // Nothing settled, so the lead's picture — the agent working on its task
     // — still holds; the answer's notice names the message.

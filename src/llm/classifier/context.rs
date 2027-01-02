@@ -581,8 +581,8 @@ fn said_before(history: &[HistoryItem]) -> Vec<Cow<'_, str>> {
                 if let Some(message) = tool.sent_message() {
                     return with_what_followed(message, &since);
                 }
-                // To wait is to do nothing.
-                !tool.shell && tool.name != SLEEP_TOOL_DISPLAY
+                // To wait is to do nothing, and so is what the log leaves out.
+                !tool.shell && tool.name != SLEEP_TOOL_DISPLAY && !is_bookkeeping(&tool.name)
             }
             HistoryItem::AgentGroup(_) => true,
             HistoryItem::HookNote(_)
@@ -902,20 +902,37 @@ impl Begun {
         let mut begun = Self::default();
         for item in history {
             match item {
-                HistoryItem::Tool(tool) => begun.remember(Call::recorded(tool).left_running()),
+                HistoryItem::Tool(tool) => begun.saw(&Call::recorded(tool)),
                 HistoryItem::AgentGroup(group) => {
-                    let agents = group.agents.iter();
-                    begun.remember(agents.map(|agent| Work::agent(&agent.id, &agent.description)));
+                    for agent in &group.agents {
+                        begun.launched(&agent.id, &agent.description, &agent.output);
+                    }
+                }
+                HistoryItem::AgentNotice(notice) => {
+                    if let Some(run) = Run::told_by(notice.ending()) {
+                        begun.ran(&notice.id, run);
+                    }
                 }
                 _ => {}
             }
         }
-        for known in &mut begun.0 {
-            if let Some(id) = known.id.as_deref().filter(|_| known.name == AGENT_DISPLAY) {
-                known.open_runs = open_runs(history, id);
-            }
-        }
         begun
+    }
+
+    /// What `call` began, and what it says of a subagent's run.
+    fn saw(&mut self, call: &Call<'_>) {
+        self.remember(call.left_running());
+        if let Some((id, run)) = call.run() {
+            self.ran(id, run);
+        }
+    }
+
+    /// The subagent `id` launched for `what`, which its call answered with `told`.
+    fn launched(&mut self, id: &str, what: &str, told: &str) {
+        self.remember([Work::agent(id, what)]);
+        if is_at_work(id, told) {
+            self.ran(id, Run::Began);
+        }
     }
 
     fn remember<'a>(&mut self, work: impl IntoIterator<Item = Work<'a>>) {
@@ -926,8 +943,16 @@ impl Begun {
                 summary: Known::summary(work.summary),
                 open_runs: 0,
             });
-            if self.0.len() > CONTEXT_MAX_BEGUN {
-                self.0.pop_front();
+            if let Some(last) = self.0.len().checked_sub(1)
+                && last >= CONTEXT_MAX_BEGUN
+            {
+                // A subagent at work goes last: of that one the count matters.
+                let over = self
+                    .0
+                    .iter()
+                    .take(last)
+                    .position(|known| known.open_runs == 0);
+                self.0.remove(over.unwrap_or(0));
             }
         }
     }
@@ -1559,10 +1584,7 @@ impl ClassifierContext {
         if let Some((name, text)) = call.loaded_skill() {
             self.remember_skill(name, text);
         }
-        self.begun.remember(call.left_running());
-        if let Some((id, run)) = call.run() {
-            self.begun.ran(id, run);
-        }
+        self.begun.saw(&call);
         if call.starts_loaded_skill()
             && let Some(text) = self.loaded_text(call.summary)
         {
@@ -1576,10 +1598,7 @@ impl ClassifierContext {
     /// told of it.
     pub fn record_agent(&mut self, id: &str, what: &str, told: &str) {
         self.push(agent_event(id, what, told).entry());
-        self.begun.remember([Work::agent(id, what)]);
-        if is_at_work(id, told) {
-            self.begun.ran(id, Run::Began);
-        }
+        self.begun.launched(id, what, told);
     }
 
     /// Record what a note to the model says is over, if it says so: as the
@@ -4068,6 +4087,66 @@ mod tests {
         let long = heading(&format!("Or stop here? {}", "All is quiet. ".repeat(100)));
         assert!(!long.contains("Publish"), "{long}");
         assert!(long.ends_with("All is quiet.\":"), "{long}");
+    }
+
+    #[test]
+    fn a_question_is_still_open_behind_what_is_no_work() {
+        // To wait, to read the clock and to look a tool up is to do nothing,
+        // and the turn can end on a word of it.
+        let ends_on = "Waiting for your go-ahead.";
+        let asked = |name: &str, arguments: &str| {
+            let mut asked = Watch::of("release it").sends("Publish?");
+            asked.session.starts(name, arguments);
+            asked.session.0.end_tool("done", true);
+            let log = asked.says(ends_on).session.ends().user("yes").log();
+            line(&log, "User, answering").to_string()
+        };
+        for (name, arguments) in [
+            ("sleep", r#"{"seconds":60}"#),
+            ("current_time", "{}"),
+            ("toolsearch", r#"{"query":"npm"}"#),
+        ] {
+            assert_eq!(
+                asked(name, arguments),
+                format!("User, answering \"Publish?\", then \"{ends_on}\":"),
+                "{name}"
+            );
+        }
+        let worked = asked("bash", r#"{"command":"npm test"}"#);
+        assert_eq!(worked, format!("User, answering \"{ends_on}\":"));
+    }
+
+    #[test]
+    fn a_subagent_at_work_is_kept_count_of_however_many_come_after() {
+        // Its end has to be told from that of an earlier run of it, so what is
+        // over makes room first.
+        use crate::agents::AgentStatus;
+        let (id, what) = ("a7k2m9x4q", "Go over the release");
+        let told = crate::llm::backend::agent_launch_text(id, what);
+        let resumed = "Agent a7k2m9x4q resumed with your message and is working in the background.";
+        let sent = ToolOutcome::ok(resumed);
+        let send = r#"{"agent_id":"a7k2m9x4q","message":"And the docs"}"#;
+        let title = format!("{what} ← And the docs");
+        let mut session = Session::new()
+            .user("publish it once the agent is done")
+            .delegates(true, id, what, &told)
+            .looks("AgentSend", &title, &sent);
+        let mut running = ctx("publish it once the agent is done");
+        running.record_agent(id, what, &told);
+        running.record_ran(&call("c1", "agentsend", send), &sent);
+        for at in 0..CONTEXT_MAX_BEGUN {
+            let other = format!("b{at}");
+            session = session.delegates(false, &other, "Read a file", "It is fine.");
+            running.record_agent(&other, "Read a file", "It is fine.");
+        }
+        session = session.hears_from(id, what, AgentStatus::Done, false);
+        session.tells(&mut running);
+        let block = session.log();
+        assert_eq!(block, running.render());
+        assert!(
+            block.ends_with("running again in the background"),
+            "{block}"
+        );
     }
 
     #[test]

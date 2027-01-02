@@ -1117,6 +1117,31 @@ fn esc_leaves_a_message_that_was_sent_as_it_was_read() {
 }
 
 #[test]
+fn a_message_held_for_the_next_turn_crosses_with_the_last_ones_as_well() {
+    // One with a picture, or held back with Tab, never goes to the turn: the
+    // next opens on it, right behind a question its author had yet to see.
+    use crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY;
+    let mut app = App::new();
+    app.begin_stream();
+    for text in ["yes, like that", "and the docs"] {
+        if text == "and the docs" {
+            app.start_tool(SEND_MESSAGE_TOOL_DISPLAY, "Publish?", None);
+            app.push_tool_screen("Publish?", "");
+            app.answer_tool("Publish?", r#"{"accepted":true}"#);
+        }
+        type_str(&mut app, text);
+        app.on_key(key(KeyCode::Tab));
+    }
+    let crossed: Vec<bool> = std::iter::from_fn(|| app.drain_next_batch())
+        .map(|turn| match turn {
+            QueuedTurn::Messages { messages, .. } => messages[0].crossed,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(crossed, [true, false]);
+}
+
+#[test]
 fn a_turn_says_which_of_what_it_opens_on_crossed_with_the_last_ones_message() {
     // Stopped with a question just asked, the turn leaves what waited to the
     // next, and the model would take what was sent before the question for the

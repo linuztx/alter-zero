@@ -338,8 +338,13 @@ impl App {
             && tool.status == ToolStatus::Running
         {
             let now = self.command_elapsed.unwrap_or_default();
+            let sends = tool.output.is_empty()
+                && tool.name == crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY;
             self.tool_live.apply(&mut tool.output, settled, live, now);
             self.tool_revision += 1;
+            if sends {
+                self.cross_queued();
+            }
         }
     }
 

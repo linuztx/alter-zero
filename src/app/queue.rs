@@ -180,6 +180,18 @@ impl App {
         });
     }
 
+    /// The agent has just sent the user a message: what is held for the next
+    /// turns they wrote before they could read it.
+    pub(super) fn cross_queued(&mut self) {
+        for turn in &mut self.queued {
+            if let QueuedTurn::Messages { messages, .. } = turn {
+                for sent in messages {
+                    sent.crossed = true;
+                }
+            }
+        }
+    }
+
     /// What the turn `left` unread in the shared queue, which is where it is
     /// known which of them crossed with a message of the agent's.
     pub fn mark_crossed(&mut self, left: &[QueuedMessage]) {

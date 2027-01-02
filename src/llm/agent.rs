@@ -664,9 +664,11 @@ pub fn run_agent(
             // and ended its turn. Ending the turn with it looked finished
             // while nothing was (docs/llm/unfinished-replies.md) — but where
             // it had just sent the user what it had to say, with no task left
-            // to do, it is.
+            // to do, it is. Of those it is asked once: it may be waiting for
+            // the user, and say the same again each time.
             RoundOutcome::Complete { text }
-                if text.trim().is_empty() && (last_word.is_none() || open_tasks) =>
+                if text.trim().is_empty()
+                    && (last_word.is_none() || (open_tasks && unfinished_rounds == 0)) =>
             {
                 if !continue_unfinished(
                     &Unfinished::Empty,
@@ -807,8 +809,12 @@ pub fn run_agent(
                     Vec::new()
                 };
                 let all_cut = !cut.is_empty() && cut.len() == calls.len();
-                // The app's own round says nothing about the model's progress.
-                if !all_cut && !app_made {
+                // The app's own round says nothing about the model's progress,
+                // nor does a message to the user.
+                let only_tells = calls
+                    .iter()
+                    .all(|call| call.name == super::send_message::SEND_MESSAGE_TOOL_NAME);
+                if !all_cut && !app_made && !only_tells {
                     unfinished_rounds = 0;
                 }
                 // The cap bounds TOOL CALLS, not the final answer: once the
@@ -2779,6 +2785,30 @@ mod tests {
             vec![(CUT_OFF_LABEL, CUT_OFF_NOTE), empty],
             "{events:?}"
         );
+    }
+
+    #[test]
+    fn a_turn_is_asked_once_what_is_left_to_do_behind_the_same_message() {
+        // Asked to go on with a task it waits for the user on, a model may say
+        // its message again. Asked again after each, it would send them one
+        // message after another with nothing to stop it.
+        let script = vec![round_of(SEND), reply(""), round_of(SEND), reply("")];
+        let (events, _, ran) = scripted_turn(script, &NoHooks);
+        assert_eq!(ran, 4);
+        let empty = (EMPTY_REPLY_LABEL, EMPTY_REPLY_NOTE);
+        assert_eq!(notes(&events), vec![empty]);
+        assert!(matches!(events.last(), Some(StreamEvent::StreamDone)));
+        // What it does in between is worth another word.
+        let script = vec![
+            round_of(SEND),
+            reply(""),
+            mcp_round(),
+            round_of(SEND),
+            reply(""),
+            reply("Done."),
+        ];
+        let (events, _, _) = scripted_turn(script, &NoHooks);
+        assert_eq!(notes(&events), vec![empty, empty]);
     }
 
     #[test]
