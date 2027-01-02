@@ -56,7 +56,7 @@ Alter Zero is an open-source AI coding agent written in Rust, inspired by Claude
 | --- | --- |
 | **Work you can follow** | Live command output, readable diffs, and a task checklist make progress easy to inspect. |
 | **Control over execution** | Choose a permission mode, review proposed changes, and steer the agent while it works. |
-| **Your choice of model** | Connect with a supported subscription or API key, run local models with Ollama or LM Studio, or add an OpenAI-compatible provider. |
+| **Your choice of model** | Connect with a supported subscription or API key, run local models with Ollama, LM Studio or llama.cpp, or add an OpenAI-compatible provider. |
 | **Room to extend** | Add specialist subagents, reusable skills, lifecycle hooks, and MCP servers to fit your workflow. |
 | **A native terminal experience** | A single Rust binary designed with a small memory footprint, persistent sessions, inline images, and keyboard-driven controls. |
 
@@ -219,6 +219,7 @@ Connect to a supported subscription service, API provider, or local model server
 | **OpenRouter** | API key. | Access models from multiple providers through one account. |
 | **Ollama** | Local model: enter your server's address, which is tested before it's saved; no key required. | Run inference on your own machine with locally hosted models. |
 | **LM Studio** | Local model: enter your server's address, tested the same way; a token only if the server requires one. | Run the models you downloaded in [LM Studio](https://lmstudio.ai/download); start its server first. |
+| **llama.cpp** | Local model: enter your `llama-server`'s address, tested the same way; a key only if you started it with one. | Run any GGUF model with [llama.cpp](https://llama.app), or a whole folder of them. Its [context window and thinking levels](docs/providers/llama-cpp.md) are read from the server. |
 | **Ollama Cloud** | API key. | Use open models hosted by Ollama. |
 | **Google Antigravity** | Google account sign-in in the browser. | Gemini, Claude and GPT-OSS on your Antigravity quota. Unofficial: Google may restrict accounts used outside Antigravity ([details](docs/providers/antigravity.md)). |
 | **xAI Grok** | Subscription (SuperGrok), with an xAI account sign-in using a one-time device code. | Grok models with their context windows and reasoning levels from xAI's own API. Unofficial: xAI doesn't document this sign-in for other apps ([details](docs/providers/xai.md)). |
@@ -234,7 +235,7 @@ The footer shows your active model, thinking mode, speed tier, provider and cont
 <details>
 <summary><strong>Add a provider of your own</strong></summary>
 
-Any service with an OpenAI-compatible API, or a local server such as llama.cpp or vLLM, can be added in `~/.alter-zero/providers.toml`. The file adds to the providers above rather than replacing them:
+Any service with an OpenAI-compatible API, or a local server such as vLLM, can be added in `~/.alter-zero/providers.toml`. The file adds to the providers above rather than replacing them:
 
 ```toml
 [providers.groq]

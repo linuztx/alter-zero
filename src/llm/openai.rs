@@ -984,9 +984,9 @@ impl OpenAiClient {
     /// capability the model lacks) and say so in words a user can act on
     /// (`docs/providers/ollama.md`) — and a keyless server's, which is a server the
     /// user runs: a refused connection on this machine is one to start, a
-    /// prompt longer than the context LM Studio loaded the model with is one
-    /// to raise, and a token the server wants is one `/login` takes
-    /// (`docs/providers/local-models.md`).
+    /// prompt longer than the context the server runs the model with is one
+    /// to raise, a model still loading is one to wait for, and a token the
+    /// server wants is one `/login` takes (`docs/providers/local-models.md`).
     fn explain(&self, error: LlmError) -> LlmError {
         if self.cfg.wire_api == super::WireApi::Ollama {
             return match error {

@@ -2,10 +2,10 @@
 
 `/login` has three ways in. **Sign in with an account** signs in to an account,
 **Sign in with an API key** pastes a provider's key, and **Sign in with a local model**
-connects a model server the user runs: Ollama, LM Studio, or a keyless server
-described in their own `providers.toml`. A local server needs no key. What it
-needs is an **address**, and the page asking for it **tests the connection
-before it saves anything**.
+connects a model server the user runs: llama.cpp, LM Studio, Ollama, or a
+keyless server described in their own `providers.toml`. A local server needs no
+key. What it needs is an **address**, and the page asking for it **tests the
+connection before it saves anything**.
 
 ```
 /login → Sign in with a local model → LM Studio → Enter        (the address in force)
@@ -41,15 +41,16 @@ service reached with a pasted key.
 
 The same list page the other two use (`docs/llm/llm.md`): `Select local
 server` over where an address is saved, the search line, the servers in name
-order (`LM Studio` before `Ollama`) with `✔ configured` or `◯ unconfigured`
+order (`llama.cpp`, `LM Studio`, `Ollama`) with `✔ configured` or `◯ unconfigured`
 beside each, the highlighted one's description, the `(n/total)` counter, and
 `↑↓ navigate  enter connect  esc back`.
 
 **Configured means pointed at** (`tui::config::is_configured`, the rule
 `docs/providers/ollama.md` set out for Ollama): the provider's address variable
-resolves (`OLLAMA_HOST`, `LMSTUDIO_HOST`), or a key resolves, or
-`ALTER_ZERO_PROVIDER` names it. A server a user's own block fixes in place,
-with no address variable, is configured by that block alone
+resolves (`OLLAMA_HOST`, `LMSTUDIO_HOST`, `LLAMACPP_HOST`), or a key
+resolves, or `ALTER_ZERO_PROVIDER` names it. A block in the user's own file
+that gives the server's address is that address written down, so it counts
+too, whether it adds a server or moves a shipped one
 (`Provider::configured_by_definition`, `docs/providers/user-providers.md`). Configured
 is also which providers `/model` fetches from. A server counted configured
 without being pointed at would paint `LM Studio unavailable` in red on every
@@ -109,6 +110,7 @@ without being pointed at would paint `LM Studio unavailable` in red on every
   | timed out | `{host} did not answer in time — check the address, and that nothing blocks the port.` |
   | answered 401 or 403 | *(asks for a token: the next section)* |
   | answered 404, or a body that is not a listing (a 200 with no models list in it, as LM Studio answers any path it does not serve) | `{host} answered, but not as {name} — check the address and port.` |
+  | answered 503 `Loading model`, as llama.cpp does until its model is in memory | `{name} at {host} is still loading its model — wait a moment, then test again.` |
   | answered any other status | `{name} at {host} answered HTTP {status}: {body}` |
 
   `{host}` is `host[:port]`, the port shown only when the URL names one. A
@@ -160,6 +162,7 @@ and only once the test passed:
 | --- | --- | --- |
 | Ollama | `OLLAMA_HOST` (Ollama's own variable, in its own grammar) | `OLLAMA_HOST_API_KEY` |
 | LM Studio | `LMSTUDIO_HOST` | `LM_API_TOKEN` (LM Studio's own name for it) |
+| llama.cpp | `LLAMACPP_HOST` | `LLAMACPP_API_KEY` |
 | a server the user's block fixes | *(nothing: its address is the file's)* | its `api_key_env` |
 
 The address is saved **as typed**, as the old host field saved it; the
@@ -325,12 +328,12 @@ probe of `docs/llm/reasoning.md`). `Provider::facts_move` decides: a keyless
 provider on any wire but Ollama's, whose window each request asks for.
 
 - **After a turn**, because a turn is what loads a model. An LM Studio model
-  not loaded yet has no window to report, and does once the first request has
-  loaded it.
+  not loaded yet has no window to report and a llama.cpp router's has no
+  thinking levels, and both do once the first request has loaded them.
 - **No news costs nothing.** An answer that matches what the session has
   recorded changes nothing: no rebuild, no write (`ModelSession::apply_probe`).
-- **Silence takes nothing back.** A record without a window leaves what was
-  read before it.
+- **Silence takes nothing back.** A record without a window, or of a model at
+  rest, leaves what was read before it (`reasoning::stands`).
 - **A stale answer is dropped.** Each probe has a round, and only the latest
   one's answer is used, so one sent before a `/model` switch cannot land after
   it.
@@ -381,13 +384,12 @@ rather than built, so its shape is agreed before any code exists:
 ## Upgrading
 
 - **A `[providers.lmstudio]` block of your own** (written from the 0.15.0
-  `docs/providers/user-providers.md` example) now **patches** the shipped LM Studio
+  `docs/providers/user-providers.md` example) **patches** the shipped LM Studio
   instead of adding a provider, since a block naming a shipped id changes
-  only the keys it sets. The shipped block's `api_base_env` makes it
-  configured by being pointed at rather than by the block, so connect it once:
-  `/login` → Sign in with a local model → LM Studio → Enter tests the address your
-  block names and saves it. Or delete the block, since the shipped one is
-  what it described.
+  only the keys it sets. The address in it counts as pointing at the server
+  (`Provider::pointed_at`), so `/model` lists it. Until llama.cpp shipped the
+  same way it did not, and such a server had to be connected once through
+  `/login`. A block that only names a key or a label still points nowhere.
 - **A local Ollama connected before** keeps working: its `OLLAMA_HOST` is
   read as it always was. It is found under Sign in with a local model now, not under
   Sign in with an API key.
@@ -399,8 +401,8 @@ rather than built, so its shape is agreed before any code exists:
   page's sentences), `unusable_address` (a typo answered before any
   request, with the server's own address as the example),
   `refused_advice` (a stopped server mid-session, in the test's words) and
-  `refusal_advice` (a prompt longer than the loaded context, a token the
-  server wants).
+  `refusal_advice` (a prompt longer than the loaded context, a model still
+  loading, a token the server wants).
 - **`llm::openai`**: `explain` turns a keyless loopback refusal and a keyless
   server's refusals into that advice, `parse_sse_error` reads a bare string
   frame and a string-valued `error` as the server's failure, and
@@ -439,7 +441,8 @@ are unit-tested (`llm::local`, `llm::config`, `llm::models`, `llm::ollama`,
 Phase 141 drives the real binary against local stubs: an LM Studio listing
 one language model and one embedding model, an LM Studio requiring a token,
 an LM Studio before 0.4, an LM Studio refusing every prompt as longer than
-its loaded context, and an Ollama. Every LM Studio stub answers a path it
+its loaded context, and an Ollama; Phase 225 walks llama.cpp
+(`docs/providers/llama-cpp.md`). Every LM Studio stub answers a path it
 does not serve as the real one does, 200 and an error object, never a 404.
 It walks the third root row, the API-key list without the local Ollama, a
 refused address shown in red and saved nowhere, a pass that saves
@@ -458,7 +461,7 @@ seen to fail with its fix taken out. The token step's pass is awaited on the `.e
 not its toast: the earlier pass's confirmation reads the same and a toast
 lives 4 s, so a toast wait could return before the test did. The suite
 unsets `OLLAMA_HOST`,
-`LMSTUDIO_HOST` and `LM_API_TOKEN` (the last does not end in `API_KEY`, so
+`LMSTUDIO_HOST`, `LLAMACPP_HOST` and `LM_API_TOKEN` (the last does not end in `API_KEY`, so
 the key scrub would miss it), so a developer's own server never configures a
 phase.
 

@@ -195,7 +195,11 @@ so a mode confirmed there goes through the same arm.
 
 - **A local server** — asked at every launch and again after every turn,
   known or not, since what it runs is the user's to change
-  (`docs/providers/local-models.md` *Facts that move*).
+  (`docs/providers/local-models.md` *Facts that move*). A llama.cpp router
+  knows a model's levels only once it has loaded it: until then the state is
+  `ReasoningSupport::unread`, On and Off with no `descriptions`, which leaves
+  the probe due, and it never replaces what was read before
+  (`llm::reasoning::stands`, `docs/providers/llama-cpp.md`).
 
 `/clear` and `/resume` never touch the state (the model didn't change); a
 switch to a non-reasoning model clears it (`App::set_thinking(None)`), which

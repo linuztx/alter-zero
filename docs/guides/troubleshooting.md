@@ -158,10 +158,13 @@ key avoids the browser altogether.
 | Message | What to do |
 | --- | --- |
 | `Nothing is answering at 127.0.0.1:1234 — is LM Studio's server running?` | Start the server in LM Studio's Developer tab, or with `lms server start` |
+| `Nothing is answering at 127.0.0.1:9931 — is llama.cpp's server running?` | Start `llama-server`. If it is running, check its port: a build from before October 2026 uses 8080, so enter `127.0.0.1:8080` in `/login` |
+| `llama.cpp at … is still loading its model — …` | Wait until `llama-server` has loaded the model, then try again |
 | ``Could not reach Ollama at … — is `ollama serve` running?`` | Start Ollama, or point `OLLAMA_HOST` at the machine running it |
 | `Ollama has no model named …` | `ollama pull <model>`, or pick one it has in `/model` |
 | `… does not support tool calling on Ollama — …` | Pick a model that supports tools, or turn **Tools** off in `/settings` |
 | `… is loaded with a context window too small for this conversation — …` | Raise the model's context length in LM Studio, or load it with `lms load <model> --context-length 32768` |
+| `… is running with a context window of 4096 tokens, too small for this conversation — …` | Restart `llama-server` with the `--ctx-size` the message names, or shorten the conversation with `/compact` |
 | `Saved — unset OLLAMA_HOST in your environment, which overrides it` | Your shell sets the address too; unset it there so the saved one is used |
 | `… certificate is not trusted — it may be self-signed. …` | Point `ALTER_ZERO_CA_FILE` at the server's CA certificate |
 

@@ -14,6 +14,15 @@ release heading when a version is cut.
 
 ### Added
 
+- **llama.cpp.** `/login` → **Sign in with a local model** now lists
+  llama.cpp: start `llama-server`, press **Enter** on its address, and pick
+  its model in `/model`. The footer shows the context window the server really
+  runs with, **Ctrl+T** offers the thinking levels the model's template takes,
+  and a server over a whole folder of models lists them all. A conversation
+  that outgrows the window ends on the `--ctx-size` to restart with. A
+  `[providers.llamacpp]` block you already wrote keeps working.
+  [Connect a local model](docs/guides/connecting-models.md#connect-a-local-model)
+
 - **`/fast` on Claude models.** Claude Opus 5.5, Fable 5.2 and Mythos 5.2 can
   answer up to 2.5 times as fast for twice the token price, with an API key or
   the Console sign-in alike. Claude Opus 5 can too, if Anthropic has given your

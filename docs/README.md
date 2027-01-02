@@ -264,6 +264,7 @@ message — is the page of that name below.
 | [interactive-shell](tools/interactive-shell.md) | tools |
 | [interrupt](input/interrupt.md) | input |
 | [links](rendering/links.md) | rendering |
+| [llama-cpp](providers/llama-cpp.md) | providers |
 | [llm](llm/llm.md) | llm |
 | [local-models](providers/local-models.md) | providers |
 | [logout](providers/logout.md) | providers |

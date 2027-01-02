@@ -3,9 +3,9 @@
 The providers the app ships with live in the repository's `providers.toml`,
 embedded in the binary. Anything else that speaks an OpenAI-compatible API —
 a hosted service like Groq, DeepSeek, Mistral or Together, a company proxy,
-or a model server on your own machine like llama.cpp or vLLM — is
-added in a file of the user's own (Ollama and LM Studio ship built in,
-`docs/providers/local-models.md`): `~/.alter-zero/providers.toml`
+or a model server on your own machine like vLLM — is
+added in a file of the user's own (Ollama, LM Studio and llama.cpp ship built
+in, `docs/providers/local-models.md`): `~/.alter-zero/providers.toml`
 (`{config_home}/providers.toml`, so `ALTER_ZERO_CONFIG_DIR` moves it with the
 rest of the state). The block shape is the shipped file's, and the file is
 **laid over** the built-in providers: it adds to them, and it can change one
@@ -149,7 +149,7 @@ is for.
 
 `auth = "optional_key"`: a stored key rides as a bearer, and none is fine. Such
 a provider is a **local server**, listed under `/login` → **Sign in with a
-local model** beside the shipped Ollama and LM Studio rather than under API keys,
+local model** beside the shipped Ollama, LM Studio and llama.cpp rather than under API keys,
 and its page tests the connection before saving anything
 (`docs/providers/local-models.md`). A key-optional provider that names **no host
 variable** is configured by its block alone — the file pointing at it is the
@@ -157,35 +157,34 @@ configuration, so `/model` lists it without a trip through `/login`
 (`Provider::configured_by_definition`), and its page only tests it:
 
 ```toml
-[providers.llamacpp]
-name = "llama.cpp"
+[providers.vllm]
+name = "vLLM"
 auth = "optional_key"
 
-[providers.llamacpp.kwargs]
-api_base = "http://localhost:8080/v1"
+[providers.vllm.kwargs]
+api_base = "http://localhost:8000/v1"
 ```
 
-| server | `kwargs.api_base` |
-| --- | --- |
-| llama.cpp (`llama-server`) | `http://localhost:8080/v1` |
-| vLLM | `http://localhost:8000/v1` |
-
 To have `/login` ask for the address instead, name a variable for it —
-`api_base_env = "LLAMACPP_HOST"`. The page then offers an address field over
-the block's own server, tests what is typed (a bare `gpu-box:8080` is
+`api_base_env = "VLLM_HOST"`. The page then offers an address field over
+the block's own server, tests what is typed (a bare `gpu-box:8000` is
 completed to the block's `/v1`), saves it to that variable once the test
 passes, and the provider counts as configured once the variable resolves:
 Ollama's rule (`docs/providers/ollama.md`). No shipped provider is configured by its
-block alone — a test pins it — because the shipped `ollama` and `lmstudio`
-are for the users who run those servers, and every `/model` open would
-otherwise fetch from one most users don't. If your own server is down, `/model`
-shows `llama.cpp unavailable` with the reason below the other choices. If a
-cached list is still usable, the message reads `llama.cpp not refreshed`.
+block alone — a test pins it — because the shipped `ollama`, `lmstudio` and
+`llamacpp` are for the users who run those servers, and every `/model` open
+would otherwise fetch from one most users don't. If your own server is down,
+`/model` shows `vLLM unavailable` with the reason below the other choices. If
+a cached list is still usable, the message reads `vLLM not refreshed`.
 
-LM Studio itself no longer needs a block: it ships, with its native listing
-and its `LM_API_TOKEN` (`docs/providers/local-models.md`). A `[providers.lmstudio]`
-block written from this page's earlier example now **patches** the shipped
-one — connect it once under Sign in with a local model, or delete the block.
+**LM Studio and llama.cpp need no block**: they ship, each with a listing read
+for its windows and abilities (`docs/providers/local-models.md`,
+`docs/providers/llama-cpp.md`). A `[providers.lmstudio]` or
+`[providers.llamacpp]` block written from this page's earlier examples
+**patches** the shipped one and keeps working: giving a shipped local server's
+`api_base` in your own file points at it (`Provider::pointed_at`), as
+`/login` saving its address does. A variable of its own in the block
+(`api_base_env`) asks for the address through that instead.
 
 ## Fields a strict server refuses
 
@@ -250,11 +249,12 @@ The picker lists `{api_model_base or api_base}/models`. Both shapes servers
 answer with parse — OpenAI's `{"data": […]}` envelope and the bare array
 Together AI returns — and each record's facts are read per record, whichever
 spelling the server uses: the context window from `context_length`, vLLM's
-`max_model_len`, Mistral's `max_context_length` — LM Studio's native
-records naming the window a loaded model was loaded with instead, and none
-for one not loaded yet (`docs/providers/local-models.md`) — or
-`context_window` (gauged at 95%, the ChatGPT backend's rule); image input and
-reasoning from the shapes `docs/tools/tools.md` and `docs/llm/reasoning.md` list. A fact
+`max_model_len`, Mistral's `max_context_length` or `context_window` (gauged at
+95%, the ChatGPT backend's rule). LM Studio's native records name the window a
+loaded model was loaded with instead, and none for one not loaded yet
+(`docs/providers/local-models.md`); llama.cpp's name the one it runs with
+(`docs/providers/llama-cpp.md`). Image input and reasoning come from the shapes
+`docs/tools/tools.md` and `docs/llm/reasoning.md` list. A fact
 no record states stays unknown — the footer's gauge hides and auto-compaction
 stays off (`ALTER_ZERO_CONTEXT_WINDOW` supplies a window), and images are
 attached optimistically (`docs/tools/tools.md`).
@@ -392,7 +392,8 @@ goes too, at the next re-read, and a restart leaves the file alone to decide.
   `a_reread_keeps_a_patched_builtin_in_use_rather_than_the_shipped_one`,
   `a_reread_takes_a_usable_edit_of_the_provider_in_use`,
   `a_reread_keeps_only_the_provider_in_use`),
-  the keyless rule's pair (`a_keyless_provider_naming_no_host_variable_is_configured_by_its_definition`,
+  the keyless rule's three (`a_keyless_provider_naming_no_host_variable_is_configured_by_its_definition`,
+  `a_block_moving_a_shipped_local_server_points_at_it`,
   `no_shipped_provider_is_configured_by_its_definition`), `drop_params`'
   three and `reasoning_param`'s two
   (`a_provider_can_ask_for_the_thinking_level_as_reasoning_effort`,

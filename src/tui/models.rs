@@ -1756,7 +1756,15 @@ impl ModelSession {
         if self.active_provider.as_deref() != Some(provider) {
             return None;
         }
-        let entry = models.iter().find(|m| m.id == self.active_model);
+        let read = self
+            .session_selection
+            .as_ref()
+            .and_then(|selection| selection.thinking.as_ref())
+            .map(llm::ThinkingSettings::to_seed);
+        let entry = models
+            .iter()
+            .find(|m| m.id == self.active_model)
+            .filter(|m| !llm::reasoning::stands(read.as_ref(), m.reasoning.as_ref()));
         let thinking =
             llm::reasoning::after_probe(known, entry.map(|entry| entry.reasoning.clone()));
         // A record silent on a fact takes nothing back: LM Studio names a

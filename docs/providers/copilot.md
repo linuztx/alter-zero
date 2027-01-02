@@ -13,7 +13,7 @@ step that asks the prior question first, and a second half behind it.
   │                         ├──► Meta Muse ──► device code ──► (approved)                 docs/providers/meta.md
   │                         └──► Anthropic Console ──► browser ──► (approved)              docs/providers/claude.md
   ├─ Sign in with an API key ──► Agent Zero API / Meta / Venice / OpenRouter / … ──► paste the key
-  └─ Sign in with a local model ──► LM Studio / Ollama / … ──► an address, tested       docs/providers/local-models.md
+  └─ Sign in with a local model ──► llama.cpp / LM Studio / Ollama / … ──► an address, tested       docs/providers/local-models.md
 ```
 
 Both halves end in the **same place**: a secret in `~/.alter-zero/.env` under

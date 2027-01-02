@@ -156,18 +156,17 @@ l_clear() {
 	for _ in $(seq 1 "$2"); do keys "$1" BSpace; done
 	sleep 0.2
 }
-# l_server SESSION NAME DOWNS — /login → Sign in with a local model → the server DOWNS
-# rows down the list, and print its page.
+# l_server SESSION NAME — /login → Sign in with a local model → the server called NAME,
+# found by typing it so that a new row above it moves nothing, and print its page.
 l_server() {
-	local _
 	submit "$1" "/login"
 	wait_for 5 "$1" -F "Sign in with a local model" || fail "/login did not open"
 	keys "$1" Up # the root's last row
 	sleep 0.2
 	keys "$1" Enter
 	wait_for 5 "$1" -F "enter connect" || fail "Sign in with a local model did not open the server list"
-	for _ in $(seq 1 "$3"); do keys "$1" Down; done
-	sleep 0.2
+	type_text "$1" "$2"
+	wait_for 5 "$1" -F "❯ $2" || fail "the server list did not filter to $2"
 	keys "$1" Enter
 	wait_pane 5 "$1" -F "Enter your $2 server URL"
 }
@@ -198,6 +197,8 @@ expect_has "$local_list" -E 'Ollama +◯ unconfigured' "the local Ollama is not 
 expect_lacks "$local_list" -F "Ollama Cloud" "a pasted-key provider is offered as a local server"
 
 # ---- (b) an address nothing answers at is refused, and saved nowhere ----
+type_text "$S141" "LM Studio" # llama.cpp, above it, has Phase 225 to itself
+wait_for 5 "$S141" -F "❯ LM Studio" || fail "the server list did not filter to LM Studio"
 keys "$S141" Enter
 page="$(wait_pane 5 "$S141" -F "Enter your LM Studio server URL")" || fail "LM Studio's page did not open"
 dump "LM Studio's page" "$page"
@@ -239,7 +240,7 @@ keys "$S141" Escape
 sleep 0.3
 
 # ---- (d) a server that wants a token asks for one, then saves both ----
-page="$(l_server "$S141" "LM Studio" 0)" || fail "LM Studio's page did not reopen"
+page="$(l_server "$S141" "LM Studio")" || fail "LM Studio's page did not reopen"
 dump "LM Studio's page, pointed at" "$page"
 expect_has "$page" -F "❯ $open" "the field does not offer the saved address"
 guarded="127.0.0.1:$L_TOKEN"
@@ -271,7 +272,7 @@ grep -qF "lmstudio-token GET /api/v1/models Bearer sk-lm-smoke" "$L_LOG" ||
 	fail "the token never rode the test's request as a bearer"
 
 # ---- (e) Ollama: the same page, its own variable ----
-page="$(l_server "$S141" "Ollama" 1)" || fail "Ollama's page did not open"
+page="$(l_server "$S141" "Ollama")" || fail "Ollama's page did not open"
 dump "Ollama's page" "$page"
 expect_has "$page" -F "❯ http://127.0.0.1:11434" "the field does not offer Ollama's own address"
 ollama="127.0.0.1:$L_OLLAMA"
@@ -283,7 +284,7 @@ l_saved OLLAMA_HOST "$ollama" || fail "OLLAMA_HOST=$ollama was not saved"
 grep -qF "ollama POST /api/show" "$L_LOG" || fail "the Ollama test did not read the model's show record"
 
 # ---- (f) an LM Studio before 0.4: its native listing is an error on a 200 ----
-page="$(l_server "$S141" "LM Studio" 0)" || fail "LM Studio's page did not reopen"
+page="$(l_server "$S141" "LM Studio")" || fail "LM Studio's page did not reopen"
 old="127.0.0.1:$L_OLD"
 type_text "$S141" "$old"
 sleep 0.2
@@ -299,7 +300,7 @@ dump "an LM Studio before 0.4" "$older"
 expect_lacks "$older" -F "no models to chat with" "the older LM Studio was confirmed as having no models"
 
 # ---- (g) LM Studio's port typed in as Ollama's is not an Ollama ----
-page="$(l_server "$S141" "Ollama" 1)" || fail "Ollama's page did not reopen"
+page="$(l_server "$S141" "Ollama")" || fail "Ollama's page did not reopen"
 type_text "$S141" "$open"
 sleep 0.2
 keys "$S141" Enter
@@ -328,7 +329,7 @@ expect_has "$stopped" -F "Nothing is answering at $dead" "the advice does not na
 expect_lacks "$stopped" -F "Waiting for internet" "a stopped local server was waited out as an outage"
 
 # ---- (i) an exported variable overrides the save, and the toast says so ----
-page="$(l_server "$S141F" "LM Studio" 0)" || fail "LM Studio's page did not open over the exported host"
+page="$(l_server "$S141F" "LM Studio")" || fail "LM Studio's page did not open over the exported host"
 dump "LM Studio's page, the host exported" "$page"
 expect_has "$page" -F "❯ $dead" "the field does not offer the exported address in force"
 type_text "$S141F" "$open"
