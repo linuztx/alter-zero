@@ -184,6 +184,16 @@ impl SteerQueue {
         self.inner.lock().ok()?.messages.pop()
     }
 
+    /// A message of the agent's has just reached the user: what waits here they
+    /// sent before they could read it ([`QueuedMessage::crossed`]).
+    pub(crate) fn cross(&self) {
+        if let Ok(mut pending) = self.inner.lock() {
+            for sent in &mut pending.messages {
+                sent.crossed = true;
+            }
+        }
+    }
+
     /// Wake `waker` whenever something comes in for the running turn — a
     /// message, an edit of its goal — until the guard drops: what ends a
     /// persistent turn's `sleep` early (`docs/llm/persistent-mode.md`).

@@ -736,7 +736,8 @@ impl Session<'_> {
         // (docs/input/queue.md). Taken from the shared handle first so the backend
         // can't read it after the fact, then off the strip and onto the front
         // of the follow-up queue, which `flush_next_queued` dispatches below.
-        let _ = self.steer.take();
+        let left = self.steer.take();
+        self.app.mark_crossed(&left);
         self.app.reclaim_steered();
         // The finished turn's handle is spent; whatever dispatches below takes
         // its place (and nothing dispatching leaves the loop idle).
@@ -772,6 +773,7 @@ impl Session<'_> {
             // (placeholder, path) pairs, so start_turn can record each path on
             // the message carrying its placeholder (docs/input/image-paste.md).
             Some(QueuedTurn::Messages { messages, images }) => {
+                self.app.note_crossed(&messages);
                 let (texts, answering) = messages
                     .into_iter()
                     .map(|sent| (sent.text, sent.answering))

@@ -51,6 +51,11 @@ pub(crate) const DEADLINE_LABEL: &str = "Task deadline";
 /// What heads the one that takes back a deadline nothing can say anew.
 pub(crate) const NO_DEADLINE_LABEL: &str = "Task deadline withdrawn";
 
+/// What heads the note that says which of the user's messages were sent before
+/// they could read the agent's last one (`docs/llm/persistent-mode.md` *Telling
+/// the user*).
+pub(crate) const CROSSED_LABEL: &str = "Sent before your message";
+
 /// What `item` says of the deadline a persistent turn works to: the note that
 /// gives it, or `Some(None)` where there is none any more. Whatever the mode
 /// itself says takes back the time that was given before it.

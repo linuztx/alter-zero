@@ -20,6 +20,10 @@ pub struct QueuedMessage {
     /// to the conversation and to the turn's own account of it
     /// (`docs/tools/permissions.md` *The session so far*), so the two agree.
     pub answering: Vec<String>,
+    /// Whether the user sent it before they could read the last message the
+    /// agent sent them (`docs/llm/persistent-mode.md` *Telling the user*): it
+    /// stands behind that one, and is no reply to it.
+    pub crossed: bool,
 }
 
 /// One that answers nothing.
@@ -28,6 +32,7 @@ impl From<&str> for QueuedMessage {
         Self {
             text: text.to_string(),
             answering: Vec::new(),
+            crossed: false,
         }
     }
 }
@@ -106,7 +111,11 @@ impl App {
         self.skill_picker = None;
         self.input_history.record(&text);
         let answering = self.answered_now();
-        let message = QueuedMessage { text, answering };
+        let message = QueuedMessage {
+            text,
+            answering,
+            crossed: false,
+        };
         self.steered.push_back(message.clone());
         Some(message)
     }
@@ -128,16 +137,6 @@ impl App {
                 .chain(follow_ups)
                 .map(|sent| &sent.answering),
         )
-    }
-
-    /// How many of the messages that wait for the turn the user sent before
-    /// `question` was on their screen: the first since then answers it.
-    pub(super) fn sent_ahead_of(&self, question: &str) -> usize {
-        let question = crate::llm::classifier::answered_line(question);
-        self.steered
-            .iter()
-            .take_while(|sent| sent.answering.first() != Some(&question))
-            .count()
     }
 
     /// The running turn took `text` into its context
@@ -179,6 +178,15 @@ impl App {
             messages,
             images: Vec::new(),
         });
+    }
+
+    /// What the turn `left` unread in the shared queue, which is where it is
+    /// known which of them crossed with a message of the agent's.
+    pub fn mark_crossed(&mut self, left: &[QueuedMessage]) {
+        // One the turn took as it ended can still stand ahead of them here.
+        for (kept, left) in self.steered.iter_mut().rev().zip(left.iter().rev()) {
+            kept.crossed = left.crossed;
+        }
     }
 
     /// Alt+Up over a steered message: put `text` back in the composer to edit,
@@ -263,7 +271,11 @@ impl App {
         } else {
             self.answered_now()
         };
-        let message = QueuedMessage { text, answering };
+        let message = QueuedMessage {
+            text,
+            answering,
+            crossed: false,
+        };
         match self.queued.back_mut() {
             Some(QueuedTurn::Messages {
                 messages,

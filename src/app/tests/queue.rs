@@ -615,6 +615,7 @@ fn a_steered_message_carries_what_it_answers_into_the_conversation() {
     let sent = QueuedMessage {
         text: "yes".into(),
         answering: vec!["Publish?".into()],
+        crossed: false,
     };
     assert_eq!(
         app.on_key(key(KeyCode::Enter)),

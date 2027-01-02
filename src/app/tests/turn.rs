@@ -1117,36 +1117,62 @@ fn esc_leaves_a_message_that_was_sent_as_it_was_read() {
 }
 
 #[test]
-fn a_message_stopped_as_it_was_sent_still_says_what_was_on_its_way() {
-    // What waits goes out next, and the model would take it for the answer.
-    // The first the user sent under the message is one; what they had sent
-    // before it came is not (docs/llm/persistent-mode.md).
+fn a_turn_says_which_of_what_it_opens_on_crossed_with_the_last_ones_message() {
+    // Stopped with a question just asked, the turn leaves what waited to the
+    // next, and the model would take what was sent before the question for the
+    // answer (docs/llm/persistent-mode.md *Telling the user*).
     use crate::llm::send_message::{SEND_MESSAGE_TOOL_DISPLAY, SENT};
-    let read = |before: &[&str], under: &[&str]| {
+    let opens_on = |before: &[&str], under: &[&str]| {
         let mut app = App::new();
         app.begin_stream();
-        let send = |app: &mut App, texts: &[&str]| {
+        let mut left = Vec::new();
+        for (texts, crossed) in [(before, true), (under, false)] {
             for text in texts {
-                type_str(app, text);
-                assert!(matches!(app.on_key(key(KeyCode::Enter)), Action::Steer(_)));
+                type_str(&mut app, text);
+                let Action::Steer(mut sent) = app.on_key(key(KeyCode::Enter)) else {
+                    panic!("{text:?} goes to the turn")
+                };
+                sent.crossed = crossed;
+                left.push(sent);
             }
-        };
-        send(&mut app, before);
-        app.start_tool(SEND_MESSAGE_TOOL_DISPLAY, "Publish?", None);
-        app.push_tool_screen("Publish?", "");
-        send(&mut app, under);
+            if crossed {
+                app.start_tool(SEND_MESSAGE_TOOL_DISPLAY, "Publish?", None);
+                app.push_tool_screen("Publish?", "");
+            }
+        }
         match app.interrupt_turn(3) {
-            Some(InterruptedTurn::Kept { tools, .. }) => tools[0].context_text().to_string(),
+            Some(InterruptedTurn::Kept { tools, .. }) => assert_eq!(tools[0].context_text(), SENT),
             other => panic!("{other:?}"),
         }
+        app.mark_crossed(&left);
+        app.reclaim_steered();
+        let Some(QueuedTurn::Messages { messages, .. }) = app.drain_next_batch() else {
+            panic!("they go out next")
+        };
+        let before = app.history.len();
+        app.note_crossed(&messages);
+        let notes: Vec<String> = app.history[before..]
+            .iter()
+            .map(|item| match item {
+                HistoryItem::HookNote(note) => note.text.clone(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        // Undone, it takes the note back with it.
+        app.record_queued_message("yes", Vec::new(), Vec::new());
+        app.begin_stream();
+        assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
+        assert_eq!(app.history.len(), before);
+        notes
     };
-    assert_eq!(read(&[], &["yes", "go on then"]), SENT);
-    let one = "The user wrote the message that follows before they saw this one.";
-    let crossed = read(&["and the docs"], &["yes", "go on then"]);
-    assert!(crossed.contains(one), "{crossed}");
-    let two = "The user wrote the 2 messages that follow before they saw this one.";
-    let crossed = read(&["and the docs", "and hurry"], &[]);
-    assert!(crossed.contains(two), "{crossed}");
+    assert!(opens_on(&[], &["yes", "go on then"]).is_empty());
+    let one = opens_on(&["and the docs"], &["yes", "go on then"]);
+    assert_eq!(one.len(), 1, "{one:?}");
+    let said = "The user wrote their next message before they saw the last one you sent them.";
+    assert!(one[0].contains(said), "{one:?}");
+    let two = opens_on(&["and the docs", "and hurry"], &[]);
+    let said = "The user wrote their next 2 messages before they saw the last one you sent them.";
+    assert!(two[0].contains(said), "{two:?}");
 }
 
 #[test]

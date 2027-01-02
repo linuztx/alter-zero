@@ -158,11 +158,13 @@ the boundary is about to re-dispatch.
 
 ### State (`app/queue.rs`)
 
-- `QueuedMessage { text, answering }` — a message on its way to this turn or the
-  next. `answering` is what it answers, taken down as it is sent
+- `QueuedMessage { text, answering, crossed }` — a message on its way to this turn
+  or the next. `answering` is what it answers, taken down as it is sent
   (`App::answered_now`): a question a persistent turn sent the user
   (`docs/llm/persistent-mode.md` *Telling the user*), or nothing, as everywhere
-  else. It travels with the text to the turn and to the history.
+  else. It travels with the text to the turn and to the history. `crossed` marks
+  one that was waiting as the turn sent the user a message: it was written before
+  they saw that, and the model is told so as it reads it.
 - `App.steered: VecDeque<QueuedMessage>` — the app's mirror of the shared queue:
   what the strip renders, and what survives a turn that ended without reading it.
 - `App.queued: VecDeque<QueuedTurn>` — the follow-up turns. We never push an

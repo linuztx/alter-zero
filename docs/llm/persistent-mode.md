@@ -386,10 +386,15 @@ in. Routine progress needs no call: that is the text beside the next one.
 - **It is sent before a `PostToolUse` hook hears of it**, and is on screen from
   then on, however long the hook takes: the user can answer it meanwhile, and Esc
   under the hook leaves it sent.
-- **The model reads codex's answer**, `{"accepted":true}`. Where the user had
-  already written something the turn has yet to read, the answer says so too,
-  and how many messages. A "yes, go on" to something else would be the next
-  thing the model reads after its question, and would pass for the reply to it.
+- **The model reads codex's answer**, `{"accepted":true}`.
+- **What the user had already written is no reply to it.** A "yes, go on" to
+  something else would be the next thing the model reads after its question, and
+  would pass for the answer. So the messages that wait as one of its own is sent
+  are marked (`SteerQueue::cross`, `QueuedMessage::crossed`), and a note goes in
+  ahead of them: `The user wrote their next message before they saw the last one
+  you sent them.` It is said as they are read, in the turn or as the next one
+  opens on them, and never in the call's answer. The user can take a message
+  back with Alt+Up and write another, which does answer.
 - **The user's message says what it answers** (`Message::answering`): the last
   message sent to them that they haven't answered, unless something else has been
   put to them since, and what the agent has said after it. That is taken down as
@@ -403,7 +408,8 @@ in. Routine progress needs no call: that is the text beside the next one.
   (`docs/llm/unfinished-replies.md`). Here the turn is over, its `Stop` hook
   hears the message, and a `-p` run prints it. Only the tick that finishes the
   task list may stand beside it or behind it, and what the model says with that is
-  a newer last word. A task left open is still to do. Any other call brings back
+  a newer last word. A task left open is still to do, on a list from an earlier
+  turn as well, and an empty reply is asked for again. Any other call brings back
   something to answer for, and so does a hook with words on the message itself: a
   goal marked complete asks for a report.
 - **It asks no permission**, is no action to that reviewer, which is told only

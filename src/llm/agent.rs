@@ -588,6 +588,9 @@ pub fn run_agent(
     // while nothing has come back that calls for more
     // (docs/llm/persistent-mode.md *Telling the user*).
     let mut last_word: Option<String> = None;
+    // Whether its task list, when it was last seen, had one left to do.
+    let mut open_tasks = false;
+    let has_open = |list: &crate::tasks::TaskStore| !list.is_empty() && !list.all_completed();
     loop {
         if cancel.is_cancelled() {
             return;
@@ -660,8 +663,11 @@ pub fn run_agent(
             // No answer at all: a round that only thought, or said nothing,
             // and ended its turn. Ending the turn with it looked finished
             // while nothing was (docs/llm/unfinished-replies.md) — but where
-            // it had just sent the user what it had to say, it is.
-            RoundOutcome::Complete { text } if text.trim().is_empty() && last_word.is_none() => {
+            // it had just sent the user what it had to say, with no task left
+            // to do, it is.
+            RoundOutcome::Complete { text }
+                if text.trim().is_empty() && (last_word.is_none() || open_tasks) =>
+            {
                 if !continue_unfinished(
                     &Unfinished::Empty,
                     &text,
@@ -839,9 +845,9 @@ pub fn run_agent(
                     }
                 }
                 // The calls that leave the model nothing to answer for, and
-                // whether the list they kept has a task left to do.
+                // whether any of them kept the task list.
                 let mut settled = 0;
-                let mut open_tasks = false;
+                let mut kept_tasks = false;
                 messages.push(assistant);
                 // **The budget is spent per CALL, not per round.** A round can
                 // request a whole parallel batch (docs/tools/parallel-tools.md), so
@@ -1010,9 +1016,8 @@ pub fn run_agent(
                         });
                         results.push((call.id.clone(), outcome.context_text().to_string()));
                         settled += usize::from(outcome.ok);
-                        open_tasks = outcome
-                            .tasks
-                            .is_none_or(|list| !list.is_empty() && !list.all_completed());
+                        kept_tasks = true;
+                        open_tasks = outcome.tasks.as_ref().is_none_or(has_open);
                         continue;
                     }
                     // Cut off at the output cap before its arguments were
@@ -1222,6 +1227,9 @@ pub fn run_agent(
                     {
                         last_word = Some(outcome.output.clone());
                         settled += 1;
+                        // A list nothing has touched since an earlier turn
+                        // counts as well, and the message brings it along.
+                        open_tasks = outcome.tasks.as_ref().is_some_and(has_open);
                     }
                     if !added.is_empty() {
                         outcome.context = Some(format!(
@@ -1340,7 +1348,7 @@ pub fn run_agent(
                     messages.push(ChatMessage::tool_result(&call.id, output));
                 }
                 messages.append(&mut attachments);
-                if settled < calls.len() || open_tasks {
+                if settled < calls.len() || (kept_tasks && open_tasks) {
                     last_word = None;
                 }
                 // A cancel that landed during a tool run reaps us here rather
@@ -2327,6 +2335,10 @@ mod tests {
                     answer.expect("a task tool's own arguments");
                     return done.with_tasks(list);
                 }
+                // As the backend has a message say what is still to be done.
+                if c.name == SEND {
+                    return done.with_tasks(tasks.snapshot());
+                }
                 done
             },
             Vec::new,
@@ -2649,8 +2661,8 @@ mod tests {
         // left for the reply to hold. The tick that finishes the task list is
         // no work to tell of, and what it says beside that is its newer word.
         for (then, last_word) in [
-            (vec![], "ran {}"),
             (vec![round_making("", &[DONE])], "ran {}"),
+            (vec![round_making("", &[DONE]), round_of(SEND)], "ran {}"),
             (vec![round_making("", &[DROPPED])], "ran {}"),
             (vec![round_making("", &[ADDED, DONE, ADDED_DONE])], "ran {}"),
             (
@@ -2698,6 +2710,16 @@ mod tests {
             (
                 "an agent it launched beside it too",
                 vec![round_saying("", &[SEND, agent])],
+                FakeHooks::default(),
+            ),
+            (
+                "what was on its task list all along is still to do",
+                vec![round_of(SEND)],
+                FakeHooks::default(),
+            ),
+            (
+                "so is a task it had started by then",
+                vec![round_making("", &[STARTED]), round_of(SEND)],
                 FakeHooks::default(),
             ),
             (

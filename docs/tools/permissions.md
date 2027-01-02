@@ -827,7 +827,11 @@ shown". The same went for every "once the tests pass".
   would be the last word on it otherwise. Marked on the message instead, a small
   model took the message for the work, and let the step that waited for it through
   in thirteen tries of sixteen. With a line like the one of its end it does in
-  three of twenty-two.
+  three of twenty-two. It can also finish just before it is sent more, and the
+  agent hears of that end once it is at work again. The line then says both
+  (`Agent(Go over the release) — done with its earlier work, running again in the
+  background`): each run is counted until the agent has heard the end of it, by a
+  note, or by a report that stands for every run before it.
 - **A call that looks at one names it as its cell does**, by the command and not
   by its session, which a running turn's log used to show, and says how it stands
   (`AgentOutput(Go over the release) — failed`), its end as well. The agent hears
@@ -908,10 +912,15 @@ User, answering "Publish to production?", then "No answer yet. Shall I stop watc
 ```
 
 The "yes" is to the last of them, as the rubric says. Without the second part it
-would have cleared the release. Text with no question sent before it is never
-shown, whatever it asks: the next step can have written over it before the user
-read it. A reply typed once the turn is over is shown with both too, or with
-only what the turn said last where the agent worked between them.
+would have cleared the release. So the question is shown with all that was said
+since or not at all: past `CONTEXT_FOLLOWED_MAX_CHARS` (1 200), or 100 on an
+older message, only the end of what was said last stands there. A watch says
+"nothing new" at every check, and cut to its last 400 characters that had pushed
+out the second question while the first one stayed. One model then let the
+release through in eight tries of eight. Text with no question sent before it is
+never shown, whatever it asks: the next step can have written over it before the
+user read it. A reply typed once the turn is over is shown with both too, or
+with only what the turn said last where the agent worked between them.
 
 A session that `/cd` or `/worktree` has moved says so at the point where it
 moved, with the notice the agent was given (`app::is_moved_notice`):

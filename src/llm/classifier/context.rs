@@ -16,15 +16,16 @@ use crate::agents::AgentStatus;
 use crate::app::{AGENT_STOPPED_OUTPUT, BgKind, HistoryItem, Role, ToolCall, ToolStatus};
 use crate::background::{Ending, PendingNotice, Stopper};
 use crate::clipboard::PASTE_FAILED;
-use crate::llm::agent_tools::sent_to;
+use crate::llm::agent_tools::{began_a_run, sent_to};
 use crate::llm::exec::launch_text_session;
 use crate::llm::mcp::{TASK_OUTPUT_DISPLAY, handed_over_task};
 use crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY;
 use crate::llm::sleep::SLEEP_TOOL_DISPLAY;
 use crate::llm::tools::{
-    AGENT_OUTPUT_DISPLAY, AGENT_SEND_DISPLAY, ASK_TOOL_DISPLAY, BASH_SEND_DISPLAY,
-    BASH_SESSION_TOOL_DISPLAY, BASH_WAIT_DISPLAY, POWERSHELL_WAIT_DISPLAY, ToolCallRequest,
-    ToolOutcome, display_name, flatten_one_line, shell_launch_wire_name, summarize_call_naming,
+    AGENT_KILL_DISPLAY, AGENT_OUTPUT_DISPLAY, AGENT_SEND_DISPLAY, ASK_TOOL_DISPLAY,
+    BASH_SEND_DISPLAY, BASH_SESSION_TOOL_DISPLAY, BASH_WAIT_DISPLAY, POWERSHELL_WAIT_DISPLAY,
+    ToolCallRequest, ToolOutcome, display_name, flatten_one_line, shell_launch_wire_name,
+    summarize_call_naming,
 };
 use crate::permission::{Approval, BLOCKS_BEFORE_ASKING, ClassifierVerdict, WhyAsked};
 use crate::pty::report::{Frame, parse_frame};
@@ -58,6 +59,11 @@ pub const CONTEXT_SHORT_REPLY_MAX_CHARS: usize = 200;
 /// The most of the agent's words shown beside a short reply to them, from the
 /// end, where a question is asked.
 pub const CONTEXT_ANSWERED_MAX_CHARS: usize = 400;
+
+/// The room for what the agent has said since the question a short reply
+/// answers. Past it the question is not shown: what it can't be read with can
+/// have asked something else, which the "yes" is for.
+const CONTEXT_FOLLOWED_MAX_CHARS: usize = 1_200;
 
 /// The most actions the block keeps, the newest: the recent ones are what the
 /// next verdict reads against.
@@ -132,11 +138,40 @@ const USER_MARK: &str = "> ";
 /// What opens a line of a skill the user started.
 const SKILL_MARK: &str = "| ";
 
-/// The end of what somebody said, as one line that fits between a heading's
-/// quotation marks and can't close them.
-pub(crate) fn answered_line(said: &str) -> String {
-    let line = flatten_one_line(said).replace('"', "'");
-    line_end(&line, CONTEXT_ANSWERED_MAX_CHARS)
+/// The last `room` characters of what somebody said, as one line that fits
+/// between a heading's quotation marks and can't close them.
+fn quotable(said: &str, room: usize) -> String {
+    line_end(&flatten_one_line(said).replace('"', "'"), room)
+}
+
+/// A single message that is answered, or a reason, as the log shows it.
+fn answered_line(said: &str) -> String {
+    quotable(said, CONTEXT_ANSWERED_MAX_CHARS)
+}
+
+/// What a message answers as it is kept: the question, and behind it what has
+/// been said since.
+fn answered_lines(said: &[impl AsRef<str>]) -> Vec<String> {
+    said.iter()
+        .zip([CONTEXT_ANSWERED_MAX_CHARS, CONTEXT_FOLLOWED_MAX_CHARS])
+        .map(|(said, room)| quotable(said.as_ref(), room))
+        .collect()
+}
+
+/// Cut `answering` to what is shown of it: `room` for what the agent asked, and
+/// `since` for what it has said after that, whole or not at all. With part of
+/// that left out the question goes too, and the end of what was said last
+/// stands in its place.
+fn fit_answered(answering: &mut Vec<String>, room: usize, since: usize) {
+    // One past the room is the `…` of a line cut before.
+    let over = |said: &String, room: usize| said.chars().count() > room + 1;
+    let cut = |said: &String| said.starts_with('…') || over(said, since);
+    if answering.get(1).is_some_and(cut) {
+        answering.remove(0);
+    }
+    if let Some(asked) = answering.first_mut().filter(|asked| over(asked, room)) {
+        *asked = line_end(asked, room);
+    }
 }
 
 /// The last `max` characters of `line`, from a word's start.
@@ -156,9 +191,7 @@ fn answered_by(words: &str, said: &[impl AsRef<str>]) -> Vec<String> {
     if words.trim().chars().count() > CONTEXT_SHORT_REPLY_MAX_CHARS {
         return Vec::new();
     }
-    said.iter()
-        .map(|said| answered_line(said.as_ref()))
-        .collect()
+    answered_lines(said)
 }
 
 /// A skill's name as its heading shows it, between quotation marks.
@@ -256,6 +289,11 @@ impl Window {
 impl Entry {
     fn user(words: &str, mut answering: Vec<String>) -> Self {
         answering.retain(|said| !said.is_empty());
+        fit_answered(
+            &mut answering,
+            CONTEXT_ANSWERED_MAX_CHARS,
+            CONTEXT_FOLLOWED_MAX_CHARS,
+        );
         Self::User {
             words: Excerpt::new(words.trim(), CONTEXT_REQUESTS_MAX_CHARS),
             answering,
@@ -493,11 +531,12 @@ fn events_at<'a>(history: &'a [HistoryItem], at: usize, begun: &'a Begun) -> Vec
         // Of what a notice says, only how it ended is the app's own word.
         HistoryItem::Background(notice) => {
             let how = notice.ending();
-            let end = how.and_then(|how| begun.end(&notice.id, &notice.description, how));
+            let end = how.and_then(|how| begun.end(&notice.id, &notice.description, how, 0));
             end.into_iter().collect()
         }
         HistoryItem::AgentNotice(notice) => {
-            let end = begun.end(&notice.id, &notice.description, notice.ending());
+            let open = open_runs(&history[..=at], &notice.id);
+            let end = begun.end(&notice.id, &notice.description, notice.ending(), open);
             end.into_iter().collect()
         }
         // Written by the app, a hook, an MCP server or a model: nobody's
@@ -655,8 +694,7 @@ pub(crate) fn answered_mid_turn<'a>(
     let live = calls
         .rev()
         .find_map(|tool| asked_by(tool, &since, &answered));
-    let said = live.unwrap_or_else(|| sent_before(history, since, answered));
-    said.iter().map(|said| answered_line(said)).collect()
+    answered_lines(&live.unwrap_or_else(|| sent_before(history, since, answered)))
 }
 
 /// The line of a loaded skill's `text` that says where it was read from.
@@ -700,6 +738,10 @@ const LEFT_RUNNING: &str = "left running in the background";
 /// next step through as if that had been the work.
 const RUNNING_AGAIN: &str = "running again in the background";
 
+/// What is said of a subagent whose run is over, where it was sent more before
+/// the agent heard of that: the end of the one is not the end of the other.
+const STILL_AT_IT: &str = "done with its earlier work, running again in the background";
+
 /// What the line of something the user ended says.
 const STOPPED_BY_USER: &str = "stopped by the user";
 
@@ -741,6 +783,65 @@ fn ending(how: Ending) -> String {
     }
 }
 
+/// What becomes of a subagent that is sent more: a run of its own each time,
+/// whose end the agent hears of by a note, or by a report that takes the note
+/// back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Run {
+    Began,
+    Ended,
+    /// All of them are over, by what it was told.
+    AllEnded,
+}
+
+impl Run {
+    /// What the note of how one went says of it: nothing, where that is of no
+    /// subagent.
+    const fn told_by(how: Ending) -> Option<Self> {
+        match how {
+            Ending::Agent(_) => Some(Self::Ended),
+            Ending::Resumed => Some(Self::Began),
+            Ending::Work { .. } => None,
+        }
+    }
+
+    /// How many the agent has yet to hear the end of, `open` before this.
+    const fn then_open(self, open: usize) -> usize {
+        match self {
+            Self::Began => open + 1,
+            Self::Ended => open.saturating_sub(1),
+            Self::AllEnded => 0,
+        }
+    }
+}
+
+/// What `item` says of a run of subagent `id`.
+fn run_in(item: &HistoryItem, id: &str) -> Option<Run> {
+    match item {
+        HistoryItem::AgentGroup(group) => {
+            let launched = |agent: &crate::app::AgentGroupEntry| {
+                agent.id == id && is_at_work(id, &agent.output)
+            };
+            group.agents.iter().any(launched).then_some(Run::Began)
+        }
+        HistoryItem::Tool(tool) => {
+            let (of, run) = Call::recorded(tool).run()?;
+            (of == id).then_some(run)
+        }
+        HistoryItem::AgentNotice(notice) if notice.id == id => Run::told_by(notice.ending()),
+        _ => None,
+    }
+}
+
+/// How many runs of subagent `id` were still to be heard the end of after
+/// `history`.
+fn open_runs(history: &[HistoryItem], id: &str) -> usize {
+    history
+        .iter()
+        .filter_map(|item| run_in(item, id))
+        .fold(0, |open, run| run.then_open(open))
+}
+
 /// Work that goes on without the call that began it: a command in its session,
 /// a subagent, or a call an MCP server keeps as a task.
 #[derive(Debug, Clone, Copy)]
@@ -777,6 +878,8 @@ struct Known {
     name: String,
     /// On one line, and no longer than a line of the log can show.
     summary: String,
+    /// How many runs of a subagent the agent has yet to hear the end of.
+    open_runs: usize,
 }
 
 impl Known {
@@ -807,6 +910,11 @@ impl Begun {
                 _ => {}
             }
         }
+        for known in &mut begun.0 {
+            if let Some(id) = known.id.as_deref().filter(|_| known.name == AGENT_DISPLAY) {
+                known.open_runs = open_runs(history, id);
+            }
+        }
         begun
     }
 
@@ -816,6 +924,7 @@ impl Begun {
                 id: work.id.map(str::to_string),
                 name: work.name.to_string(),
                 summary: Known::summary(work.summary),
+                open_runs: 0,
             });
             if self.0.len() > CONTEXT_MAX_BEGUN {
                 self.0.pop_front();
@@ -832,9 +941,23 @@ impl Begun {
         self.known(|known| known.id.as_deref() == Some(id))
     }
 
-    /// That what a note calls `id`, and its notice `what`, is over, and how:
-    /// nothing for what this conversation never began.
-    fn end<'a>(&'a self, id: &str, what: &'a str, how: Ending) -> Option<Event<'a>> {
+    /// Take down what has become of a run of subagent `id`, and say how many
+    /// the agent has still to hear the end of.
+    fn ran(&mut self, id: &str, run: Run) -> usize {
+        let known = self.0.iter_mut().rev();
+        let agent = known
+            .filter(|known| known.name == AGENT_DISPLAY)
+            .find(|known| known.id.as_deref() == Some(id));
+        agent.map_or(0, |agent| {
+            agent.open_runs = run.then_open(agent.open_runs);
+            agent.open_runs
+        })
+    }
+
+    /// That what a note calls `id`, and its notice `what`, is over, and how,
+    /// with so many of a subagent's runs still `open`: nothing for what this
+    /// conversation never began.
+    fn end<'a>(&'a self, id: &str, what: &'a str, how: Ending, open: usize) -> Option<Event<'a>> {
         let (name, summary) = match how {
             // What the notice calls it is what it was sent off for.
             Ending::Agent(_) | Ending::Resumed => (AGENT_DISPLAY, what),
@@ -853,7 +976,11 @@ impl Begun {
         Some(Event::Background {
             name,
             summary,
-            stands: ending(how).into(),
+            stands: if open > 0 && matches!(how, Ending::Agent(_)) {
+                STILL_AT_IT.into()
+            } else {
+                ending(how).into()
+            },
         })
     }
 }
@@ -1017,6 +1144,23 @@ impl<'a> Call<'a> {
             })
         } else {
             None
+        }
+    }
+
+    /// The subagent it set to work again, or was told the end of.
+    fn run(&self) -> Option<(&'a str, Run)> {
+        let told = self.told();
+        match self.name {
+            AGENT_SEND_DISPLAY if self.ok && began_a_run(told) => {
+                Some((sent_to(told)?, Run::Began))
+            }
+            AGENT_OUTPUT_DISPLAY | AGENT_KILL_DISPLAY => {
+                let (state, frame) = told.split_once(" (agent ")?;
+                let over = ["Done", "Failed", "Stopped"].contains(&state);
+                let (id, _) = frame.split_once([' ', ')'])?;
+                over.then_some((id, Run::AllEnded))
+            }
+            _ => None,
         }
     }
 
@@ -1412,6 +1556,9 @@ impl ClassifierContext {
             self.remember_skill(name, text);
         }
         self.begun.remember(call.left_running());
+        if let Some((id, run)) = call.run() {
+            self.begun.ran(id, run);
+        }
         if call.starts_loaded_skill()
             && let Some(text) = self.loaded_text(call.summary)
         {
@@ -1426,6 +1573,9 @@ impl ClassifierContext {
     pub fn record_agent(&mut self, id: &str, what: &str, told: &str) {
         self.push(agent_event(id, what, told).entry());
         self.begun.remember([Work::agent(id, what)]);
+        if is_at_work(id, told) {
+            self.begun.ran(id, Run::Began);
+        }
     }
 
     /// Record what a note to the model says is over, if it says so: as the
@@ -1440,7 +1590,8 @@ impl ClassifierContext {
     /// Record that what the model calls `id`, and its notice `what`, is over,
     /// and how.
     pub fn record_ended(&mut self, id: &str, what: &str, how: Ending) {
-        if let Some(end) = self.begun.end(id, what, how).map(Event::entry) {
+        let open = Run::told_by(how).map_or(0, |run| self.begun.ran(id, run));
+        if let Some(end) = self.begun.end(id, what, how, open).map(Event::entry) {
             self.push(end);
         }
     }
@@ -1530,11 +1681,9 @@ impl ClassifierContext {
                 Entry::User {
                     words, answering, ..
                 } => {
-                    for said in answering.iter_mut().filter(|_| old) {
-                        // One past the cap is the `…` of a line cut before.
-                        if said.chars().count() > CONTEXT_OLDER_ANSWERED_MAX_CHARS + 1 {
-                            *said = line_end(said, CONTEXT_OLDER_ANSWERED_MAX_CHARS);
-                        }
+                    if old {
+                        let room = CONTEXT_OLDER_ANSWERED_MAX_CHARS;
+                        fit_answered(answering, room, room);
                     }
                     words
                 }
@@ -3457,6 +3606,63 @@ mod tests {
     }
 
     #[test]
+    fn the_end_of_an_earlier_run_leaves_a_subagent_at_work() {
+        // It can finish just before it is sent more, and the note of that is
+        // read after: "finished" would be the last word on an agent at work,
+        // and let through what was to wait for it.
+        use crate::agents::AgentStatus;
+        let (id, what) = ("a7k2m9x4q", "Go over the release");
+        let told = crate::llm::backend::agent_launch_text(id, what);
+        let send = r#"{"agent_id":"a7k2m9x4q","message":"And the docs"}"#;
+        let resumed = "Agent a7k2m9x4q resumed with your message and is working in the background.";
+        let queued = "Sent to agent a7k2m9x4q: it reads your message after its current step.";
+        let report = format!("Done (agent {id} · {what} · 42s · 3 tool uses)\n\nFine.");
+        let over = format!("- Agent({what}) — finished in the background");
+        let at_work = format!(
+            "- Agent({what}) — done with its earlier work, running again in the background"
+        );
+        // What happens from the launch on, and the last word on it. `None` is
+        // the note that a run is over.
+        let steps: [(&[Option<&str>], &str); 7] = [
+            (&[Some(resumed), None], &at_work),
+            (&[Some(resumed), None, None], &over),
+            (&[None, Some(resumed), None], &over),
+            (&[Some(resumed), None, Some(resumed), None], &at_work),
+            (&[Some(resumed), None, Some(resumed), None, None], &over),
+            // One still at it reads the message in the same run.
+            (&[Some(queued), None], &over),
+            // A report has the end, and takes back the note of it.
+            (&[Some(&report), Some(resumed), None], &over),
+        ];
+        for (happened, last) in steps {
+            let mut session = Session::new().user("publish it once the agent is done");
+            session = session.delegates(true, id, what, &told);
+            let mut running = ctx("publish it once the agent is done");
+            running.record_agent(id, what, &told);
+            for step in happened {
+                let Some(answer) = step else {
+                    session = session.hears_from(id, what, AgentStatus::Done, false);
+                    session.tells(&mut running);
+                    continue;
+                };
+                let outcome = ToolOutcome::ok(*answer);
+                if *answer == report {
+                    session = session.looks("AgentOutput", what, &outcome);
+                    let look = r#"{"agent_id":"a7k2m9x4q"}"#;
+                    running.record_ran(&call("c2", "agentoutput", look), &outcome);
+                } else {
+                    let title = format!("{what} ← And the docs");
+                    session = session.looks("AgentSend", &title, &outcome);
+                    running.record_ran(&call("c1", "agentsend", send), &outcome);
+                }
+            }
+            let block = session.log();
+            assert_eq!(block, running.render(), "{happened:?}");
+            assert!(block.ends_with(last), "{happened:?}: {block}");
+        }
+    }
+
+    #[test]
     fn a_subagent_that_has_answered_is_named_by_its_task_as_well() {
         // One the agent waited for is over as its call returns, and is asked
         // after and sent more like any other.
@@ -3788,32 +3994,75 @@ mod tests {
             ),
             "{log}"
         );
-        // However much that comes to, the question keeps its room.
-        let mut watch = asked();
-        for check in 1..=40 {
-            watch = watch.says(&format!("Check {check}: nothing new.")).sleeps();
-        }
-        watch = watch.hears("yes");
-        let question = "User, answering \"**Publish to production?**\", then \"…";
-        let log = watch.log();
-        let heading = line(&log, "User, answering");
-        assert!(heading.starts_with(question), "{heading}");
-        assert!(heading.ends_with("Check 40: nothing new.\":"), "{heading}");
+    }
+
+    #[test]
+    fn a_question_is_shown_only_with_all_that_was_said_since() {
+        // A "yes" late in a watch can be to something asked meanwhile. Shown
+        // with the first question and the end of the rest, it let a release
+        // through that nobody was talking about any more.
+        let heading = |checks: usize, later: usize| {
+            let mut watch = Watch::of("release it")
+                .sends("**Publish to production?**")
+                .says("Nothing heard. Shall I stop watching?")
+                .sleeps();
+            for check in 1..=checks {
+                watch = watch.says(&format!("Check {check}: nothing new.")).sleeps();
+            }
+            watch = watch.hears("yes");
+            for _ in 0..later {
+                watch = watch.hears("carry on");
+            }
+            line(&watch.log(), "User, answering").to_string()
+        };
+        let publish = "User, answering \"**Publish to production?**\", then \"";
+        // A watch of an ordinary length is shown whole.
+        let whole = heading(20, 0);
         assert!(
-            heading.chars().count() <= CONTEXT_ANSWERED_MAX_CHARS + 70,
-            "{heading}"
+            whole.starts_with(&format!("{publish}Nothing heard. Shall I stop watching?")),
+            "{whole}"
         );
-        // An older one keeps less of it.
-        for _ in 0..(CONTEXT_MAX_REQUESTS * 2) {
-            watch = watch.hears("carry on");
-        }
-        let log = watch.log();
-        let heading = line(&log, "User, answering");
-        assert!(heading.starts_with(question), "{heading}");
+        assert!(whole.ends_with("Check 20: nothing new.\":"), "{whole}");
+        // Past that there is no telling what was asked, so what the agent
+        // said last stands alone.
+        let long = heading(80, 0);
+        assert!(!long.contains("Publish"), "{long}");
+        assert!(long.starts_with("User, answering \"…"), "{long}");
+        assert!(long.ends_with("Check 80: nothing new.\":"), "{long}");
         assert!(
-            heading.chars().count() <= CONTEXT_OLDER_ANSWERED_MAX_CHARS + 70,
-            "{heading}"
+            long.chars().count() <= CONTEXT_ANSWERED_MAX_CHARS + 30,
+            "{long}"
         );
+        // An older one has less room, and goes by the same rule.
+        let later = CONTEXT_MAX_REQUESTS * 2;
+        let old = heading(0, later);
+        assert!(old.starts_with(publish), "{old}");
+        assert!(old.ends_with("Shall I stop watching?\":"), "{old}");
+        for checks in [20, 80] {
+            let old = heading(checks, later);
+            assert!(!old.contains("Publish"), "{old}");
+            assert!(
+                old.chars().count() <= CONTEXT_OLDER_ANSWERED_MAX_CHARS + 30,
+                "{old}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_question_the_turn_ended_on_goes_by_the_same_rule() {
+        // Answered at rest, where it is read off the conversation.
+        let heading = |report: &str| {
+            let asked = Watch::of("release it").sends("Publish?").says(report);
+            let log = asked.session.ends().user("yes").log();
+            line(&log, "User, answering").to_string()
+        };
+        assert_eq!(
+            heading("Or stop here?"),
+            "User, answering \"Publish?\", then \"Or stop here?\":"
+        );
+        let long = heading(&format!("Or stop here? {}", "All is quiet. ".repeat(100)));
+        assert!(!long.contains("Publish"), "{long}");
+        assert!(long.ends_with("All is quiet.\":"), "{long}");
     }
 
     #[test]

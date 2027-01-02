@@ -168,6 +168,12 @@ pub(crate) fn sent_to(told: &str) -> Option<&str> {
     named.split_once([':', ' ']).map(|(id, _)| id)
 }
 
+/// Whether that started it over, by the same result: one still at work reads the
+/// message in the run it is in.
+pub(crate) fn began_a_run(told: &str) -> bool {
+    told.starts_with("Agent ")
+}
+
 /// `agentoutput`: the agent's report at once, or — with a `wait` and the
 /// agent still running — once it settles, the wait passes, the lead is
 /// interrupted, or the user's Ctrl+B ends the wait. A wait **registers** with

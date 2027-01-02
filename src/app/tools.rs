@@ -416,8 +416,7 @@ impl App {
     /// duration (`docs/sessions/rollout-records.md`).
     ///
     /// A message the running call had sent by then stays sent: the user has
-    /// read it (`docs/llm/persistent-mode.md` *Telling the user*), and the
-    /// model is told of what they had sent before it, which goes out next.
+    /// read it (`docs/llm/persistent-mode.md` *Telling the user*).
     pub(super) fn fail_live_queue(
         &mut self,
         output: &str,
@@ -434,10 +433,7 @@ impl App {
             };
             front.run = crate::stream::ToolRun { duration_ms, ..run };
             let settled = match sent {
-                Some(message) => {
-                    let earlier = self.sent_ahead_of(&message);
-                    self.answer_tool(&message, &crate::llm::send_message::read_of(earlier))
-                }
+                Some(message) => self.answer_tool(&message, crate::llm::send_message::SENT),
                 None => self.end_tool(output, false),
             };
             let Some(tool) = settled else { break };

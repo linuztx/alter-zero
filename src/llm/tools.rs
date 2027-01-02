@@ -86,7 +86,9 @@ pub struct ToolOutcome {
     /// which `run_agent` surfaces as `StreamEvent::TaskCall` — the single
     /// event that replaces the `ToolStart`/`ToolEnd` pair for these calls —
     /// so the live checklist under the status line tracks every change.
-    /// `None` for every other tool.
+    /// A message sent to the user has the list as it stood, which says whether
+    /// the turn can end on it (`docs/llm/persistent-mode.md`). `None` for every
+    /// other tool.
     pub tasks: Option<crate::tasks::TaskStore>,
     /// `Some(text)` when the **model-facing result differs from the displayed
     /// cell text**. The goal tools return JSON under a short status

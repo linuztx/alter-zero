@@ -157,8 +157,9 @@ written to check.
 
 **One empty reply is an ending**: the one behind a message the turn has just
 sent the user with persistent mode's `send_message_to_user_async`, with no other
-call to answer for. Everything was said, and being asked to continue would have
-it said twice. The turn ends there, and `Stop` is given the message as the reply
+call to answer for and no task left open on its list. Everything was said, and
+being asked to continue would have it said twice. The turn ends there, and `Stop`
+is given the message as the reply
 (`docs/llm/persistent-mode.md` *Telling the user*).
 
 ## A call cut off part-way

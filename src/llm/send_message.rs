@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 
 use super::exec::ToolProgress;
 use super::tools::{ToolCallRequest, ToolOutcome, function_spec, parse_args};
+use crate::app::QueuedMessage;
+use crate::context::internal_context;
 use crate::steer::SteerQueue;
 
 /// The tool's wire name, codex's: the one a ChatGPT model's own instructions
@@ -57,19 +59,18 @@ const NO_MESSAGE: &str = "send_message_to_user_async needs `message`: what to te
 /// What the model reads of a message that was sent: codex's answer.
 pub const SENT: &str = r#"{"accepted":true}"#;
 
-/// How the same begins where the user had written something before they could
-/// read it. That is the next thing the model reads, and would pass for the
-/// reply.
-const CROSSED: &str = r#"{"accepted":true,"note":"The user wrote the "#;
-
-/// What the model reads of a message that reached the user when they had
-/// written `earlier` of theirs.
-pub(crate) fn read_of(earlier: usize) -> String {
-    match earlier {
-        0 => SENT.to_string(),
-        1 => format!(r#"{CROSSED}message that follows before they saw this one."}}"#),
-        _ => format!(r#"{CROSSED}{earlier} messages that follow before they saw this one."}}"#),
-    }
+/// What the model is told ahead of `messages` of the user's, where it is about
+/// to read them behind a message of its own that they had yet to see: the first
+/// of them would pass for the reply.
+pub(crate) fn crossed_note(messages: &[QueuedMessage]) -> Option<String> {
+    let crossed = messages.iter().filter(|sent| sent.crossed).count();
+    let theirs = match crossed {
+        0 => return None,
+        1 => "their next message".to_string(),
+        _ => format!("their next {crossed} messages"),
+    };
+    let said = format!("The user wrote {theirs} before they saw the last one you sent them.");
+    Some(internal_context("persistent_mode", &said))
 }
 
 /// The message the call with these `arguments` sends, if it says anything.
@@ -86,7 +87,8 @@ pub(super) fn summary(arguments: &str) -> Option<String> {
 
 /// Run one call. Its cell is the message itself, drawn as the reply it is
 /// (`ToolCall::sent_message`) from the moment `on_output` has it, and `steer`
-/// is the turn's own queue, where whatever the user wrote first is waiting.
+/// is the turn's own queue: what the user wrote first waits there, and is marked
+/// as no reply to it.
 #[must_use]
 pub fn run_send_message(
     steer: &SteerQueue,
@@ -102,8 +104,8 @@ pub fn run_send_message(
         settled: &message,
         live: "",
     });
-    let read = read_of(steer.len());
-    ToolOutcome::ok(message).with_context(read)
+    steer.cross();
+    ToolOutcome::ok(message).with_context(SENT)
 }
 
 #[cfg(test)]
@@ -158,31 +160,25 @@ mod tests {
     }
 
     #[test]
-    fn a_message_the_user_wrote_first_is_said_to_come_before_it() {
+    fn a_message_the_user_wrote_first_is_marked_as_sent_before_it() {
         // "go on", about something else, was on its way when this question
-        // reached them. The model reads the two in the order it took them, and
-        // would take the one for the answer to the other.
+        // reached them, and the model reads it behind the question. Which of
+        // them that is true of is told as they are read, since the user can
+        // take one back until then.
         let queue = SteerQueue::new();
         queue.push("yes, go on");
         let sent = send(&queue, &json!({"message": "Publish?"}));
         assert_eq!(sent.output, "Publish?", "the user reads the same");
-        let note = |sent: &ToolOutcome| {
-            let read = sent.context.as_deref().expect("what the model reads");
-            let read: Value = serde_json::from_str(read).expect("json");
-            assert_eq!(read["accepted"], true);
-            read["note"].as_str().expect("why it says more").to_string()
-        };
+        assert_eq!(sent.context.as_deref(), Some(SENT), "and so does the model");
+        queue.push("no");
+        let crossed: Vec<(String, bool)> = queue
+            .take()
+            .into_iter()
+            .map(|sent| (sent.text, sent.crossed))
+            .collect();
         assert_eq!(
-            note(&sent),
-            "The user wrote the message that follows before they saw this one."
-        );
-        assert!(!queue.is_empty(), "the turn has yet to read it");
-        // Which of them can be the reply takes knowing how many can't.
-        queue.push("and hurry");
-        let twice = send(&queue, &json!({"message": "Publish?"}));
-        assert_eq!(
-            note(&twice),
-            "The user wrote the 2 messages that follow before they saw this one."
+            crossed,
+            [("yes, go on".to_string(), true), ("no".to_string(), false)]
         );
     }
 

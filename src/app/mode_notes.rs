@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::llm::reasoning::PersistentInstructions;
-use crate::mode_notes::{self, DEADLINE_LABEL, Mode, NO_DEADLINE_LABEL};
+use crate::mode_notes::{self, CROSSED_LABEL, DEADLINE_LABEL, Mode, NO_DEADLINE_LABEL};
 use crate::persistent::{LocalClock, TurnDeadline};
 use crate::steer::SteerQueue;
 use crate::{persistent, ultra};
@@ -155,11 +155,23 @@ impl App {
         }
     }
 
+    /// Say which of the `messages` the next turn opens on the user had sent
+    /// before they could read the agent's last one.
+    pub fn note_crossed(&mut self, messages: &[QueuedMessage]) {
+        if let Some(note) = crate::llm::send_message::crossed_note(messages) {
+            self.record_hook_note(CROSSED_LABEL, &note, None);
+        }
+    }
+
     /// Take back the notes that the message just removed came with, down to
     /// `floor`, so an undone or rewound conversation is what it was before
     /// that message. The next turn says them again, where they still hold.
     pub(super) fn withdraw_mode_notes(&mut self, floor: usize) {
-        while self.history.len() > floor && self.history.last().is_some_and(mode_notes::is_note) {
+        let is_note = |item: &HistoryItem| {
+            mode_notes::is_note(item)
+                || matches!(item, HistoryItem::HookNote(note) if note.label == CROSSED_LABEL)
+        };
+        while self.history.len() > floor && self.history.last().is_some_and(is_note) {
             self.history.pop();
         }
     }

@@ -1492,7 +1492,13 @@ impl ReplySource for LlmBackend {
                                 // And one telling the user something it goes
                                 // on working from.
                                 (_, super::send_message::SEND_MESSAGE_TOOL_NAME) if persistent => {
-                                    super::send_message::run_send_message(&steer, call, on_output)
+                                    let sent = super::send_message::run_send_message(
+                                        &steer, call, on_output,
+                                    );
+                                    match &task_list {
+                                        Some(list) => sent.with_tasks(list.snapshot()),
+                                        None => sent,
+                                    }
                                 }
                                 _ => executor.execute(call, &cancel, on_output),
                             }
@@ -1543,7 +1549,14 @@ impl ReplySource for LlmBackend {
                         });
                     }
                     pending.extend(skill_run.take_starts());
-                    for sent in steer.take() {
+                    let waited = steer.take();
+                    if let Some(text) = super::send_message::crossed_note(&waited) {
+                        pending.push(PendingInput::Note {
+                            label: crate::mode_notes::CROSSED_LABEL,
+                            text,
+                        });
+                    }
+                    for sent in waited {
                         classifier_log.update(|log| log.push_steered(&sent.text, &sent.answering));
                         pending.extend(skill_run.steered(sent.text));
                     }
@@ -4848,6 +4861,7 @@ mod tests {
                     queue.push(crate::app::QueuedMessage {
                         text: "yes".into(),
                         answering: vec![display.clone()],
+                        crossed: false,
                     });
                     asked.push(display);
                 }
@@ -4867,6 +4881,110 @@ mod tests {
         // Auto mode's reviewer is told what that yes is to.
         let heading = format!("User, answering \"{question}\":\n> yes");
         assert!(log.render().ends_with(&heading), "{}", log.render());
+    }
+
+    #[test]
+    fn the_model_is_told_which_messages_crossed_with_its_question() {
+        // docs/llm/persistent-mode.md *Telling the user*: "yes, go on" was sent
+        // before the question came, and would pass for the answer. Alt+Up can
+        // take it back until the turn reads it, and what they send then is one.
+        for taken_back in [false, true] {
+            let (port, bodies) = sse_server_recording(vec![
+                // What it runs on either side waits for the user, who writes
+                // meanwhile.
+                calling_all(&[
+                    ("before", tools::SHELL_TOOL, r#"{"command":"echo hi"}"#),
+                    (
+                        "ask",
+                        "send_message_to_user_async",
+                        r#"{"message":"Publish?"}"#,
+                    ),
+                    ("after", tools::SHELL_TOOL, r#"{"command":"echo hi"}"#),
+                ]),
+                saying("Noted."),
+            ]);
+            let queue = SteerQueue::new();
+            let gate = PermissionGate::new();
+            gate.set_mode(crate::permission::PermissionMode::Manual);
+            let backend = persistent_backend(port)
+                .with_steer(queue.clone())
+                .with_permissions(gate.clone());
+            let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+            let turn = backend.spawn(
+                "get the release out".into(),
+                Vec::new(),
+                Vec::new(),
+                tx,
+                CancelToken::new(),
+            );
+            let (mut prompts, mut notes) = (0, Vec::new());
+            while let Some(event) = events.blocking_recv() {
+                match event {
+                    StreamEvent::Permission(request) => {
+                        prompts += 1;
+                        if prompts == 1 {
+                            queue.push("yes, go on");
+                        } else if taken_back {
+                            let back = queue.take_last().expect("still waiting");
+                            assert_eq!(back.text, "yes, go on");
+                            queue.push("yes");
+                        }
+                        gate.resolve(&request.id, crate::permission::PermissionDecision::Approve);
+                    }
+                    StreamEvent::HookNote { label, .. } => notes.push(label),
+                    _ => {}
+                }
+            }
+            turn.join().expect("the turn");
+            let _first = bodies.recv().expect("the first round");
+            let second: serde_json::Value =
+                serde_json::from_str(&bodies.recv().expect("the second round")).expect("json");
+            assert_eq!(answered(&second, "ask"), r#"{"accepted":true}"#);
+            let read: Vec<String> = second["messages"]
+                .as_array()
+                .expect("messages")
+                .iter()
+                .skip_while(|message| message["tool_call_id"] != "after")
+                .skip(1)
+                .map(body_text)
+                .collect();
+            if taken_back {
+                assert_eq!(read, ["yes"]);
+                assert!(notes.is_empty(), "{notes:?}");
+            } else {
+                let said = "The user wrote their next message before they saw the last one \
+                            you sent them.";
+                assert_eq!(read.len(), 2, "{read:?}");
+                assert!(read[0].contains(said), "{read:?}");
+                assert_eq!(read[1], "yes, go on");
+                assert_eq!(notes, [crate::mode_notes::CROSSED_LABEL]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_message_ends_no_turn_with_a_task_still_to_do() {
+        // An empty reply behind one is no unfinished turn, unless the list says
+        // there is more to come (docs/llm/persistent-mode.md *Telling the user*).
+        for (status, rounds) in [("completed", 2), ("in_progress", 3)] {
+            let tasks = crate::tasks::TaskRegistry::new();
+            let task = r#"{"subject":"Publish","description":"2.1.0"}"#;
+            tasks.run_tool("taskcreate", task).0.expect("a task");
+            let update = format!(r#"{{"taskId":"1","status":"{status}"}}"#);
+            tasks.run_tool("taskupdate", &update).0.expect("its status");
+            let (port, bodies) = sse_server_recording(vec![
+                calling(
+                    "told",
+                    "send_message_to_user_async",
+                    r#"{"message":"All green."}"#,
+                ),
+                saying(""),
+                saying("Published."),
+            ]);
+            let backend = persistent_backend(port).with_tasks(tasks);
+            let requests = requests_of_turn(&backend, &bodies, Vec::new());
+            assert_eq!(requests.len(), rounds, "{status}");
+        }
     }
 
     #[test]

@@ -48,6 +48,7 @@ mod context;
 mod excerpt;
 mod scripts;
 
+pub(crate) use context::answered_mid_turn;
 pub use context::{
     CONTEXT_ACTION_MAX_CHARS, CONTEXT_ANSWERED_MAX_CHARS, CONTEXT_MAX_ACTIONS,
     CONTEXT_MAX_OLDER_REQUESTS, CONTEXT_MAX_REFUSED, CONTEXT_MAX_REQUESTS, CONTEXT_MAX_TASKS,
@@ -55,7 +56,6 @@ pub use context::{
     CONTEXT_REQUESTS_MAX_CHARS, CONTEXT_SHORT_REPLY_MAX_CHARS, CONTEXT_TASK_MAX_CHARS,
     ClassifierContext, ClassifierLog,
 };
-pub(crate) use context::{answered_line, answered_mid_turn};
 
 use excerpt::{quoted, truncate_chars};
 pub use scripts::{MAX_SCRIPTS, SCRIPTS_MAX_CHARS, Scripts};
