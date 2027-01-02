@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 225 — what isn't working is said once, counted, and fixed from /warnings
+# Phase 226 — what isn't working is said once, counted, and fixed from /warnings
 #
 # A launch with a hooks.json that doesn't parse, an MCP server that can't start
 # and a skill with no description says all three in one cell and counts them in

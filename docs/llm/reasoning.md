@@ -193,6 +193,14 @@ so a mode confirmed there goes through the same arm.
   session knew of it standing (`llm::reasoning::after_probe`,
   `docs/slash-commands/effort.md` *An older file learns them once*).
 
+- **A local server** — asked at every launch and again after every turn,
+  known or not, since what it runs is the user's to change
+  (`docs/providers/local-models.md` *Facts that move*). A llama.cpp router
+  knows a model's levels only once it has loaded it: until then the state is
+  `ReasoningSupport::unread`, On and Off with no `descriptions`, which leaves
+  the probe due, and it never replaces what was read before
+  (`llm::reasoning::stands`, `docs/providers/llama-cpp.md`).
+
 `/clear` and `/resume` never touch the state (the model didn't change); a
 switch to a non-reasoning model clears it (`App::set_thinking(None)`), which
 blanks the footer mode.
@@ -217,9 +225,9 @@ runs (`docs/llm/llm.md`'s testing notes).
   the safe `low/medium/high` ladder; one that lists its options — every
   effort-capable model in Venice's catalog, November 2026 — gets exactly
   those. OpenRouter models use their exact advertised list.
-- The probe only covers the startup model; a model switched to via
-  `ALTER_ZERO_MODEL` mid-flight (impossible — env is read once) needs no more
-  than that.
+- On a hosted provider the probe only covers the startup model; a model
+  switched to via `ALTER_ZERO_MODEL` mid-flight (impossible — env is read
+  once) needs no more than that.
 - `ThinkingMode::On` sends nothing, so an effort-less reasoner's actual
   thinking depends on the model's own default (Venice's Claude models think
   by default; `off` is the reliable lever there via `disable_thinking`).

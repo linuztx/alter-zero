@@ -285,6 +285,20 @@ pub struct ReasoningSupport {
 }
 
 impl ReasoningSupport {
+    /// A model that may think and whose record nobody could read yet — one a
+    /// llama.cpp router has not loaded (`docs/providers/llama-cpp.md`): on
+    /// and off, and no [`descriptions`](Self::descriptions), which is what
+    /// has the session ask again ([`probe_due`]).
+    #[must_use]
+    pub const fn unread() -> Self {
+        Self {
+            efforts: Vec::new(),
+            can_disable: true,
+            default_effort: None,
+            descriptions: None,
+        }
+    }
+
     /// Every mode Ctrl+T cycles through, in order: `Off` (when the model
     /// allows disabling) then the effort ladder — or plain `On` when the model
     /// takes no effort parameter.
@@ -377,6 +391,20 @@ pub fn probe_due(restored: Option<&Option<(ReasoningSupport, ThinkingMode)>>) ->
         Some(None) => false,
         Some(Some((support, _))) => support.descriptions.is_none(),
     }
+}
+
+/// Does what the session has read of a model's **thinking** stand over what a
+/// fresh listing says of it? It does against a record nobody could read
+/// ([`ReasoningSupport::unread`]): a llama.cpp router that has put the model
+/// to rest knows less of it than a session that has run it. The record's
+/// other facts are news all the same. `known` is the state as [`probe_due`]
+/// takes it, a known non-reasoner included.
+#[must_use]
+pub fn stands(
+    known: Option<&Option<(ReasoningSupport, ThinkingMode)>>,
+    record: Option<&ReasoningSupport>,
+) -> bool {
+    record.is_some_and(|support| support.descriptions.is_none()) && !probe_due(known)
 }
 
 /// What a capability probe's answer makes of the session's thinking state
@@ -907,6 +935,42 @@ mod tests {
         // Not known yet (a state restored from an older file) reads as
         // nothing said.
         assert_eq!(trio().describe(medium), medium.description());
+    }
+
+    #[test]
+    fn an_unread_record_offers_on_and_off_and_is_asked_about_again() {
+        // A llama.cpp router knows a model's thinking once it has loaded it
+        // (docs/providers/llama-cpp.md): until then on and off are offered,
+        // and the state stays due for another look.
+        let unread = ReasoningSupport::unread();
+        assert_eq!(unread.modes(), [ThinkingMode::Off, ThinkingMode::On]);
+        assert_eq!(unread.default_mode(), ThinkingMode::On);
+        let state = after_probe(None, Some(Some(unread.clone())));
+        assert_eq!(state, Some((unread, ThinkingMode::On)));
+        assert!(probe_due(Some(&state)), "nobody has read it yet");
+        // The choice made meanwhile survives the ladder that replaces it.
+        let off = state.map(|(support, _)| (support, ThinkingMode::Off));
+        let read = after_probe(off, Some(Some(trio())));
+        assert_eq!(read.map(|(_, mode)| mode), Some(ThinkingMode::Off));
+    }
+
+    #[test]
+    fn what_was_read_of_a_model_stands_over_a_record_nobody_could_read() {
+        // The router put the model to rest: its listing knows less than the
+        // session does, of a ladder and of a model with none alike.
+        let unread = ReasoningSupport::unread();
+        let mut ladder = trio();
+        ladder.descriptions = Some(LevelDescriptions::NONE);
+        let known = Some((ladder.clone(), ThinkingMode::Off));
+        assert!(stands(Some(&known), Some(&unread)));
+        assert!(stands(Some(&None), Some(&unread)));
+        // Nothing known, or known no better: the record is news.
+        assert!(!stands(None, Some(&unread)));
+        let same = Some((unread.clone(), ThinkingMode::On));
+        assert!(!stands(Some(&same), Some(&unread)));
+        // A record that was read always is.
+        assert!(!stands(Some(&known), Some(&ladder)));
+        assert!(!stands(Some(&known), None));
     }
 
     #[test]

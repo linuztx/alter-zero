@@ -351,8 +351,9 @@ pub(crate) struct Session<'t> {
     /// session `event_loop::run` starts next.
     next_session: Option<switch::NextSession>,
     /// The probe's sender is kept because a probe is spawned more than
-    /// once: at bootstrap, and by a resume whose recorded model has facts
-    /// this session never learned (`docs/sessions/session-model.md`).
+    /// once: at bootstrap, by a resume whose recorded model has facts this
+    /// session never learned (`docs/sessions/session-model.md`), and at a
+    /// turn's end on a local server (`docs/providers/local-models.md`).
     probe_tx: tokio::sync::mpsc::UnboundedSender<ProbeFetch>,
     probe_rx: tokio::sync::mpsc::UnboundedReceiver<ProbeFetch>,
     /// Background shells (`docs/tools/background.md`) and subagents

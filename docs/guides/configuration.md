@@ -231,7 +231,7 @@ there when `/worktree` or `/cd` moves the session.
 | Variable | What it sets |
 | --- | --- |
 | `ALTER_ZERO_PROVIDER`, `ALTER_ZERO_MODEL` | The provider and model ([Connect a model](connecting-models.md#connect-with-environment-variables)) |
-| `ALTER_ZERO_API_KEY` | A key tried for any provider that has none of its own |
+| `ALTER_ZERO_API_KEY` | A key tried for any hosted provider that has none of its own. Never sent to a local server, such as Ollama, LM Studio or llama.cpp |
 | `ALTER_ZERO_META_ISSUER` | Local integration tests only. Routes Meta device login and key exchange to an IPv4 loopback server. Leave unset for real accounts. |
 | `ALTER_ZERO_CONTEXT_WINDOW` | The model's context window, in tokens, when the provider doesn't report it |
 | `ALTER_ZERO_TEMPERATURE` | The sampling temperature |

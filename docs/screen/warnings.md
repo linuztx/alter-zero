@@ -241,6 +241,6 @@ The warning stands until one lands.
 - `src/tui/recorder.rs`: a failed append taken back and made up for, a create
   tried again at the same place, a full disk (`/dev/full`), a folder that went,
   and the last chances to save.
-- `scripts/smoke/phases/225-warnings.sh`: a launch with three things broken,
+- `scripts/smoke/phases/226-warnings.sh`: a launch with three things broken,
   the cell, the count, the page, and a fix taking one away; then a conversation
   that can't be saved, and is once it can with no key touched.
