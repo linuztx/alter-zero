@@ -1,0 +1,227 @@
+# Announcements — saying something to everyone, and reading what comes back
+
+**The maintainer writes an announcement on the telemetry website; every
+install with telemetry on shows it as one line above the text box;
+`/announcements` opens it, and an answer goes back with the country and the
+system it came from.** It is the one channel the project has to the people who
+use it without asking who they are: there is no account, no address book and
+no mailing list, and there still isn't one after this.
+
+The client is `src/announcements.rs` (the pure half: the feed, the record of
+what was shown, the answer), `src/app/announcements.rs` and
+`src/ui/announcements_view.rs` (the line and the page) and
+`src/tui/announcements.rs` (the requests and the file). The server is the
+telemetry collector's (`docs/distribution/telemetry.md`): the same Worker and
+database, two more routes and two more tables, and the pages to write with.
+What leaves a user's machine is stated for them in `TELEMETRY.md`
+*Announcements*; change one and re-read the other.
+
+## The four kinds
+
+| kind | what it asks | how it is answered |
+| --- | --- | --- |
+| **note** | nothing: news, a thank you, a warning | read, and Enter; with *comment* on, Tab writes a reply |
+| **yes or no** | one question | `y` or `n`, or the rows and Enter |
+| **poll** | a question with 2–8 answers | a digit, or the rows and Enter; *more than one* makes the rows checkboxes, *something else* adds a last row for the user's own words |
+| **reply** | a question whose answer is words | a text field of several lines |
+
+*Comment* adds a few words to a note, a yes or no or a poll (Tab opens the
+field under the rows). Every kind can carry a longer text and one `https`
+link, and can be aimed at systems and at versions.
+
+Two things were left out on purpose. There is **no "seen" beacon**: an
+announcement that reported back when it was merely shown would be tracking by
+another name, so the website estimates its reach from the daily pings it
+already has (*Reading the answers*). And there is **no free-form question
+type** beyond these four: a page the client can't draw is a page an old client
+shows wrong, so a kind a client doesn't know is skipped rather than guessed.
+
+## In the app
+
+### The line
+
+```
+  ● The Alter Zero team asks: What should we build next?  /announcements to answer
+───────────────────────────────────────────────────────────────────────────────────
+❯
+───────────────────────────────────────────────────────────────────────────────────
+```
+
+One row, straight above the box, in the toast's seat (`ui::toast_line`): a
+toast covers it for its seconds, so neither ever moves the box for the other.
+It never takes a key. When the terminal is narrow it gives up who is asking,
+then ` to answer`, then the end of the title, in that order; the command stays.
+
+It is up only over the composer itself, while nothing runs: a turn's strip, a
+page and an overlay all put it away. And it **arrives** only where it can't
+surprise a hand that is typing: with the first frame, out of the file, or at
+a moment when the app is idle and the box is empty. Once up it stays while the
+user types, since a row that came and went with the draft would move the box
+on every first letter.
+
+It goes for good once the announcement is answered, skipped or read, when the
+maintainer closes it, or after **three different days** on which it was up
+(`SHOWN_DAYS_MAX`): someone who has seen it on three days and not opened it
+has answered. `/announcements` still opens it while it is live.
+
+### The page
+
+`/announcements` opens in the composer's place, the newest waiting one first:
+
+```
+──────────────────────────────────────────────────────────────
+  What should we build next?
+  A question from the Alter Zero team · closes Jan 9
+
+  ❯ 1. Voice input
+    2. Vim keys
+    3. Shared sessions
+    4. Something else, in my own words
+
+  Sent with your answer: your country, Linux (Ubuntu 24.04),
+  x86_64 and version 0.13.0. No name, no install id.
+
+  Enter to send · ↑/↓ to navigate · Esc to skip
+──────────────────────────────────────────────────────────────
+```
+
+What is sent is on the page, in the words of this machine, before anything is
+sent. Sending says `Sending…`; a failure stays on the page with the words kept
+and Enter to try again; a success closes the page with a toast, or moves on to
+the next waiting one. Esc skips: nothing is sent, and the line is gone. With
+none waiting the command opens the last one again with the answer that was
+given, and sending from there **changes** that answer rather than adding one.
+
+Opening the page also asks the collector for news, so the maintainer can read
+their own announcement a second after writing it; that is a request the user
+asked for, and it is the only one beyond the daily check.
+
+Nothing here enters `history`, the rollout or the model's context. An
+announcement is the project talking to the user, not part of the work.
+
+### When it asks the collector
+
+Once per UTC day, and once more after an update, on a detached worker after the
+first frame, like the ping and the update check — and **only behind the
+telemetry notice**: no install contacts the collector for announcements before
+it has been told that it will. A turn start that opens a new day checks again,
+for the session left open for a week. A headless run never does; it has no
+screen to show one on.
+
+The request is a plain `GET` with the `alter-zero/{version}` user agent: no
+install id, no system, no version in the query. The answer is the same for
+everyone, and which of them is *for this install* is decided here
+(`Announcement::is_for`), so the server never learns who was shown what.
+
+### Turning it off
+
+| how | scope |
+| --- | --- |
+| **`/settings` → Announcements** | permanent, for this user |
+| **`ALTER_ZERO_ANNOUNCEMENTS=0`** | this run |
+| **telemetry off, by any of its doors** | the app never contacts the collector at all, so there is nothing to show |
+
+The row reads `unavailable` and says why when telemetry is off or the variable
+forbids it, as Telemetry's own does.
+
+### `announcements.json`
+
+`{config_home}/announcements.json`: the switch, the last day and version that
+checked, the live announcements as last received (so a launch can show the
+line on its first frame), and one record per announcement: how many days it
+was shown, whether it was answered, skipped or read, and for an answer its
+random **response id** with what was sent. The response id is drawn for that
+one announcement and is never the install id, so two answers by one person
+can't be tied together, nor to their pings; it exists so that changing an
+answer changes it.
+
+### Untrusted text
+
+The collector is a server on the internet, and what it says is drawn on a
+terminal. `Announcement::clean` is the gate: control characters and the
+bidirectional overrides go, lengths and counts are capped, a link must be
+`https` and is printed whole, and an announcement that doesn't survive that is
+dropped. The app never opens a link or runs anything on its own.
+
+## On the website
+
+### Writing one
+
+**Announcements → New announcement** (`n` on any page): pick the kind, write
+the title, and the panel beside the form draws the line and the page as the
+app will, as you type. Publishing makes it live at once; each install shows it
+when it next checks, so most of a day's users see it within a day.
+
+Title, text, link, audience and closing day can be edited while it is live.
+What is being *asked* (the kind, the answers, more than one, something else)
+is fixed from the first answer on, since changing it would change what people
+already said. **Close** ends it, **Reopen** undoes that, and **Delete** takes
+it and its answers away for good.
+
+### Reading the answers
+
+Each announcement has a page: every answer's share and count, the same split
+by system, the countries, and the replies drawn as the app draws a message,
+each over the choice, country, system and version it came with. A country, a
+system, a version or an answer is a link that narrows the whole page to it, so
+"what do Mac users in Germany say" is two clicks. `Export csv` and `json` give
+the rows.
+
+*People* is the number of distinct installs that pinged since it opened and
+match its audience: who *could* have seen it, from numbers the collector
+already had. It is an upper bound, and the page says "active since it opened"
+rather than "saw it".
+
+Answers are unauthenticated, as pings are: someone who wants to can post
+several. Read a result as a sample of people who like to answer, never as an
+election.
+
+### Signing in
+
+Writing and reading need the `DASHBOARD_TOKEN` secret, **always**. The overview
+stays as public as it was when no token is set, but announcements never are:
+the page to write on decides what appears on every user's screen, and the
+replies were written to the maintainer. Without a token those pages say how to
+set one and do nothing else.
+
+Signing in sets a cookie that holds an expiry and an HMAC of it keyed on the
+token, so there is no session table, and a new token signs every browser out.
+It is `HttpOnly`, `Secure` and `SameSite=Lax`, and every change is a `POST`
+whose `Origin` must be this site. A `?token=` link still works for a bookmark,
+but it signs in and then drops the token from the address. Scripts keep using
+`Authorization: Bearer`.
+
+## Routes
+
+| route | who | does |
+| --- | --- | --- |
+| `GET /v1/announcements` | the app | the live announcements as JSON, newest first, the same for everyone |
+| `POST /v1/answers` | the app | one answer: validated against the announcement it names, filed under `(announcement, response)` with the edge's country. `204`; `400` malformed; `404` unknown; `410` closed; `413` over 16 KiB; `429` limited; `503` when the limiter isn't configured |
+| `GET /announcements`, `/announcements/new`, `/announcements/{id}`, `/announcements/{id}/edit` | you, signed in | the pages |
+| `GET /announcements/{id}.csv`, `.json` | you, signed in or `Bearer` | every answer, with the page's filters |
+| `POST /announcements`, `/announcements/{id}`, `…/close`, `…/reopen`, `…/delete`, `…/answers/{response}/delete` | you, signed in | the changes |
+| `GET`, `POST /signin`, `POST /signout` | you | the cookie |
+
+The app's two routes and the sign-in share the ping's rate limiting
+(`docs/distribution/telemetry.md` *Ping abuse prevention*), each under its own
+scope, and the feed's `GET` is limited because it reads the database.
+
+## The answer on the wire
+
+```json
+{"v":1,"announcement":"k3v9q2m7x1pd","response":"5b0e…32 hex…","choices":[1],"text":"hjkl in the text box","version":"0.13.0","os":"linux","arch":"x86_64","distro":"ubuntu","os_version":"24.04"}
+```
+
+`choices` are the answers' positions from 0; one past the last is *something
+else*, and then `text` is that answer. Otherwise `text` is the comment or the
+reply, at most 2,000 characters. The five platform fields are the ping's own,
+read the same way; the machine facts the ping also carries (its terminal, its
+size) stay out of an answer, where a small group could be singled out by them.
+
+## Tests
+
+`cd telemetry && node --test` covers the routes, the SQL against a real SQLite,
+the sign-in and the pages; `cargo test --lib announcements` the pure half, the
+keys and the rendering. `scripts/smoke.sh 232` runs the app against a local
+stand-in collector: the line, an answer and what was sent, a skip, and a run
+with telemetry off that contacts nothing.

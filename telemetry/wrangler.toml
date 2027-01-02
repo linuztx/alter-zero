@@ -11,19 +11,26 @@ main = "src/worker.js"
 compatibility_date = "2025-09-01"
 logpush = false
 
-# POST attempts per IPv4 address or IPv6 /64, within each Cloudflare location.
-# Use an account-unique namespace; the Worker passes a daily keyed digest.
-# Adjust the limit for your shared-office/VPN traffic. Period must be 10 or 60.
+# Attempts per IPv4 address or IPv6 /64, within each Cloudflare location.
+# Use account-unique namespaces; the Worker passes a daily keyed digest.
+# Adjust the limits for your shared-office/VPN traffic. Period must be 10 or 60.
+# Pings, and the app asking for announcements:
 [[ratelimits]]
 name = "PING_RATE_LIMITER"
 namespace_id = "1001"
 simple = { limit = 60, period = 60 }
 
+# Answers to an announcement, and attempts to sign in:
+[[ratelimits]]
+name = "ANSWER_RATE_LIMITER"
+namespace_id = "1002"
+simple = { limit = 20, period = 60 }
+
 [observability]
 enabled = false
 
-# The pings table (schema.sql). `npx wrangler d1 create alter-zero-telemetry`
-# prints the database_id to paste below; `npm run db:init` creates the table.
+# The tables (schema.sql). `npx wrangler d1 create alter-zero-telemetry`
+# prints the database_id to paste below; `npm run db:init` creates them.
 [[d1_databases]]
 binding = "DB"
 database_name = "alter-zero-telemetry"

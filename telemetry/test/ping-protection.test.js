@@ -94,7 +94,7 @@ test('IPv6 host rotation and spoofed forwarding headers cannot reset the quota',
   assert.equal((await worker.fetch(ping({ ip: '2001:0db8:0001:0002:ffff::42', headers: { 'x-forwarded-for': '192.0.2.99' } }), env)).status, 429);
   assert.equal((await worker.fetch(ping({ ip: '2001:db8:1:3::1' }), env)).status, 204);
   for (const { args } of env.writes) {
-    assert.equal(args.length, 8, 'the telemetry schema stays unchanged');
+    assert.equal(args.length, 13, "the ping's own columns, and none for the network");
     assert.ok(!args.some((value) => String(value).includes('2001:')));
     assert.ok(!args.some((value) => String(value).startsWith('ping:v1:')));
   }

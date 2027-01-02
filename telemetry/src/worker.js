@@ -1,57 +1,43 @@
 // The Alter Zero telemetry collector (docs/distribution/telemetry.md): a Cloudflare Worker
-// over a D1 table. Four routes and a cron:
+// over a D1 database. The app's three routes, the maintainer's pages, a cron:
 //
-//   POST /v1/ping        the app's daily ping → one row keyed on the server's
-//                        UTC date and the install id, with the country the
-//                        edge saw — an upsert, so the day's second ping from
-//                        an install (the one `alter-zero update` sends) moves
-//                        the row rather than adding one or being dropped.
-//                        204 on success.
-//   GET  /v1/stats       the numbers as JSON (`?days=`, 1–365, default 30)
-//   GET  /               the numbers as a page
-//   GET  /healthz        `ok`
-//   scheduled            delete rows older than RETENTION_DAYS
+//   POST /v1/ping           the app's daily ping → one row keyed on the
+//                           server's UTC date and the install id, with the
+//                           country the edge saw — an upsert, so the day's
+//                           second ping from an install (the one `alter-zero
+//                           update` sends) moves the row rather than adding
+//                           one or being dropped. 204 on success.
+//   GET  /v1/announcements  what the maintainer is saying, for the app to show
+//   POST /v1/answers        one answer to it (docs/distribution/announcements.md)
+//   GET  /v1/stats          the numbers as JSON (`?days=`, 1–365, default 30)
+//   GET  /                  the numbers as a page
+//   GET  /healthz           `ok`
+//   scheduled               delete rows older than RETENTION_DAYS
 //
 // `/` and `/v1/stats` require DASHBOARD_TOKEN when that secret is set; the
-// ping route needs no token, but has an anonymous per-network rate limit.
+// app's routes need no token, but have an anonymous per-network rate limit.
 // Every decision that can be made without a
 // request or a database lives in lib.js, where `node --test` reaches it.
 
+import { handleAnswer, handleFeed } from './announcement-api.js';
+import { purgeStatements } from './announcement-store.js';
+import { NO_STORE, edgeCountry, noContent, plain, readJson, refuse, refuseLimited } from './http.js';
 import {
   DEFAULT_RETENTION_DAYS,
   MAX_BODY_BYTES,
   authorized,
   daysBefore,
-  normalizeCountry,
   renderDashboard,
   shapeStats,
   utcDay,
   validatePing,
   windowDays,
 } from './lib.js';
-import { limitPing, RATE_LIMIT_RETRY_SECONDS } from './rate-limit.js';
-import { readBoundedText } from './request-body.js';
+import { limitPing } from './rate-limit.js';
 
 const TEXT = { 'content-type': 'text/plain; charset=utf-8' };
 const JSON_TYPE = { 'content-type': 'application/json; charset=utf-8' };
 const HTML = { 'content-type': 'text/html; charset=utf-8' };
-// This worker is a private counter with a maintainer's dashboard on it:
-// nothing it serves should be indexed or held in a cache, so every response
-// carries these rather than only the two that happen to print numbers.
-const NO_STORE = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
-
-/** A plain-text response — the shape every non-JSON reply here takes. */
-function plain(status, message, extra) {
-  return new Response(`${message}\n`, { status, headers: { ...TEXT, ...NO_STORE, ...extra } });
-}
-
-/** A JSON `{ error }` — what the ping route and `/v1/stats` refuse with. */
-function refuse(status, error, extra) {
-  return new Response(JSON.stringify({ error }), {
-    status,
-    headers: { ...JSON_TYPE, ...NO_STORE, ...extra },
-  });
-}
 
 export default {
   async fetch(request, env) {
@@ -59,6 +45,10 @@ export default {
     switch (url.pathname) {
       case '/v1/ping':
         return handlePing(request, env);
+      case '/v1/announcements':
+        return handleFeed(request, env);
+      case '/v1/answers':
+        return handleAnswer(request, env);
       case '/v1/stats':
         // A refusal on this route answers JSON too: it is read by scripts, and
         // the one response a caller is likeliest to meet should not be the one
@@ -86,57 +76,34 @@ export default {
   },
 };
 
+/** The columns a ping's upsert fills, in the order it binds them. */
+const PING_COLUMNS = [
+  'day', 'id', 'country', 'version', 'os', 'arch', 'distro', 'os_version', 'terminal', 'install', 'cpus', 'memory_gb', 'runs_in',
+];
+// One row per install per day, keyed on the server's date and the id — and
+// an install's SECOND ping that day refreshes the row rather than being
+// dropped. The app pings again the day it is updated, carrying the new
+// version (`telemetry::should_ping`), and `INSERT OR IGNORE` threw that
+// ping away with a 204, so the row — and the dashboard's Versions panel —
+// stayed on the old version until midnight UTC. `excluded` is the row that
+// would have been inserted: the newer facts, every describing column.
+const PING_UPSERT = `INSERT INTO pings (${PING_COLUMNS.join(', ')}) VALUES (${PING_COLUMNS.map((_, i) => `?${i + 1}`).join(', ')}) ` +
+  `ON CONFLICT(day, id) DO UPDATE SET ${PING_COLUMNS.slice(2).map((column) => `${column} = excluded.${column}`).join(', ')}`;
+
 /** `POST /v1/ping`: rate limit, validate, then record one row for (today, id). */
 async function handlePing(request, env) {
   // The route answers JSON throughout: the app ignores the body, but a person
   // holding curl should not get three shapes from one endpoint.
-  if (request.method !== 'POST') {
-    return refuse(405, 'method not allowed', { allow: 'POST' });
-  }
-  const allowed = await limitPing(request, env);
-  if (allowed !== 'allowed') {
-    return refuse(allowed === 'limited' ? 429 : 503,
-      allowed === 'limited' ? 'too many ping requests' : 'telemetry temporarily unavailable',
-      { 'retry-after': String(RATE_LIMIT_RETRY_SECONDS) });
-  }
-  const declared = Number.parseInt(request.headers.get('content-length') ?? '0', 10);
-  if (declared > MAX_BODY_BYTES) {
-    return refuse(413, `body must be at most ${MAX_BODY_BYTES} bytes`);
-  }
-  const read = await readBoundedText(request, MAX_BODY_BYTES);
-  if (!read.ok && read.reason === 'too-large') {
-    return refuse(413, `body must be at most ${MAX_BODY_BYTES} bytes`);
-  }
-  if (!read.ok) return refuse(400, 'body could not be read');
-  let body;
-  try {
-    body = JSON.parse(read.text);
-  } catch {
-    return refuse(400, 'body is not JSON');
-  }
-  const verdict = validatePing(body);
-  if (!verdict.ok) {
-    return refuse(400, verdict.error);
-  }
-  const { id, version, os, arch, distro, os_version: osVersion } = verdict.ping;
-  // The edge's country, never the address: `request.cf` is Cloudflare's own
-  // lookup on the peer; the header is the same fact for a request that
-  // arrived through a custom-domain proxy.
-  const country = normalizeCountry(request.cf?.country ?? request.headers.get('cf-ipcountry'));
-  // One row per install per day, keyed on the server's date and the id — and
-  // an install's SECOND ping that day refreshes the row rather than being
-  // dropped. The app pings again the day it is updated, carrying the new
-  // version (`telemetry::should_ping`), and `INSERT OR IGNORE` threw that
-  // ping away with a 204, so the row — and the dashboard's Versions panel —
-  // stayed on the old version until midnight UTC. `excluded` is the row that
-  // would have been inserted: the newer facts, every describing column.
-  await env.DB.prepare(
-    'INSERT INTO pings (day, id, country, version, os, arch, distro, os_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ' +
-      'ON CONFLICT(day, id) DO UPDATE SET country = excluded.country, version = excluded.version, os = excluded.os, arch = excluded.arch, distro = excluded.distro, os_version = excluded.os_version',
-  )
-    .bind(utcDay(), id, country, version, os, arch, distro, osVersion)
-    .run();
-  return new Response(null, { status: 204, headers: NO_STORE });
+  if (request.method !== 'POST') return refuse(405, 'method not allowed', { allow: 'POST' });
+  const limit = await limitPing(request, env);
+  if (limit !== 'allowed') return refuseLimited(limit, 'ping requests');
+  const read = await readJson(request, MAX_BODY_BYTES);
+  if (read.refusal) return read.refusal;
+  const verdict = validatePing(read.body);
+  if (!verdict.ok) return refuse(400, verdict.error);
+  const row = { day: utcDay(), country: edgeCountry(request), ...verdict.ping };
+  await env.DB.prepare(PING_UPSERT).bind(...PING_COLUMNS.map((column) => row[column])).run();
+  return noContent();
 }
 
 /**
@@ -198,9 +165,13 @@ async function handleStats(env, url, headers, render) {
   return new Response(render(stats), { headers: { ...headers, ...NO_STORE } });
 }
 
-/** The retention cron: rows older than RETENTION_DAYS go. */
+/** The retention cron: rows older than RETENTION_DAYS go, in one batch. */
 async function purge(env) {
   const retention = Number.parseInt(env.RETENTION_DAYS ?? '', 10);
   const days = Number.isFinite(retention) && retention > 0 ? retention : DEFAULT_RETENTION_DAYS;
-  await env.DB.prepare('DELETE FROM pings WHERE day < ?1').bind(daysBefore(utcDay(), days)).run();
+  const cutoff = daysBefore(utcDay(), days);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM pings WHERE day < ?1').bind(cutoff),
+    ...purgeStatements(env.DB, cutoff),
+  ]);
 }

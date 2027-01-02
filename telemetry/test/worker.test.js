@@ -26,13 +26,18 @@ const rateLimitEnv = {
 
 const ID = '6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980';
 const PING = {
-  v: 2,
+  v: 3,
   id: ID,
   version: '0.1.0',
   os: 'linux',
   arch: 'x86_64',
   distro: 'ubuntu',
   os_version: '24.04',
+  terminal: 'kitty',
+  install: 'npm',
+  cpus: 8,
+  memory_gb: 16,
+  runs_in: ['ssh'],
 };
 
 /** A D1 stand-in that records every statement and its bound arguments. */
@@ -104,13 +109,13 @@ test('a good ping is stored once, keyed on the day and id, with the edge country
   assert.match(sql, /^INSERT INTO pings/);
   assert.doesNotMatch(sql, /OR IGNORE/);
   assert.match(sql, /ON CONFLICT\s*\(day, id\) DO UPDATE SET/);
-  for (const column of ['country', 'version', 'os', 'arch', 'distro', 'os_version']) {
+  for (const column of ['country', 'version', 'os', 'arch', 'distro', 'os_version', 'terminal', 'install', 'cpus', 'memory_gb', 'runs_in']) {
     assert.match(sql, new RegExp(`\\b${column} = excluded\\.${column}\\b`), `${column} is refreshed`);
   }
   // The binding ORDER is the thing worth pinning: a swap here would file
   // every install under the wrong column and no test of the pure half
   // would notice.
-  const [day, id, country, version, os, arch, distro, osVersion] = args;
+  const [day, id, country, version, os, arch, distro, osVersion, ...machine] = args;
   assert.match(day, /^\d{4}-\d{2}-\d{2}$/, 'the server dates the row, not the client');
   assert.equal(id, ID);
   assert.equal(country, 'PH', "the edge's country reached the row");
@@ -119,6 +124,7 @@ test('a good ping is stored once, keyed on the day and id, with the edge country
   assert.equal(arch, 'x86_64');
   assert.equal(distro, 'ubuntu');
   assert.equal(osVersion, '24.04');
+  assert.deepEqual(machine, ['kitty', 'npm', 8, 16, 'ssh']);
 });
 
 test(
@@ -155,7 +161,9 @@ test(
     migrated.exec(
       'CREATE TABLE pings (day TEXT NOT NULL, id TEXT NOT NULL, country TEXT NOT NULL, version TEXT NOT NULL, os TEXT NOT NULL, arch TEXT NOT NULL, PRIMARY KEY (day, id))',
     );
-    migrated.exec(readFileSync(new URL('../migrations/0001_platform.sql', import.meta.url), 'utf8'));
+    for (const file of ['0001_platform', '0002_announcements']) {
+      migrated.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), 'utf8'));
+    }
     for (const version of ['0.1.0', '0.1.1']) {
       const db = fakeDb();
       await worker.fetch(pingRequest({ ...PING, version }), { ...rateLimitEnv, DB: db });
@@ -185,7 +193,7 @@ test('an edge with no country files the row under ZZ, never blank', async () => 
 });
 
 test('a malformed ping is a 400 and writes nothing', async () => {
-  for (const body of [{ ...PING, id: 'nope' }, { ...PING, v: 3 }, { ...PING, distro: 'Ubuntu' }, 'not json', {}]) {
+  for (const body of [{ ...PING, id: 'nope' }, { ...PING, v: 4 }, { ...PING, distro: 'Ubuntu' }, { ...PING, cpus: 7 }, 'not json', {}]) {
     const db = fakeDb();
     const response = await worker.fetch(pingRequest(body), { ...rateLimitEnv, DB: db });
     assert.equal(response.status, 400, JSON.stringify(body));
@@ -285,11 +293,12 @@ test('DASHBOARD_TOKEN gates the dashboard and stats but never the ping', async (
 test('the retention cron deletes only rows past the window', async () => {
   const db = fakeDb();
   await worker.scheduled(null, { ...rateLimitEnv, DB: db, RETENTION_DAYS: '30' }, { waitUntil: (p) => p });
-  assert.equal(db.calls.length, 1);
   assert.match(db.calls[0].sql, /DELETE FROM pings WHERE day < \?1/);
   const cutoff = db.calls[0].args[0];
   assert.match(cutoff, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(cutoff < new Date().toISOString().slice(0, 10), 'the cutoff is in the past');
+  // The announcements' half is in announcement-api.test.js, over real rows.
+  for (const { args } of db.calls) assert.deepEqual(args, [cutoff], 'one window for everything kept');
 });
 
 test('a body over the cap in bytes is refused even when its .length is not', async () => {

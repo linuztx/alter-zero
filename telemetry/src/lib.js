@@ -5,14 +5,15 @@
 // `node --test` covers all of it with no network and no install.
 
 /** The payload shape the current client sends (`telemetry::PAYLOAD_VERSION`). */
-export const PAYLOAD_VERSION = 2;
+export const PAYLOAD_VERSION = 3;
 /**
  * Every shape this collector still counts. `2` is `1` plus the optional
- * `distro`; `1` stays on the list because refusing it would answer every
- * install that has not updated a `400` — which reads, in the numbers, as
- * everyone leaving at once.
+ * `distro` and `os_version`, `3` is `2` plus the machine
+ * ([`readMachine`]); the older two stay on the list because refusing them
+ * would answer every install that has not updated a `400` — which reads, in
+ * the numbers, as everyone leaving at once.
  */
-export const ACCEPTED_PAYLOAD_VERSIONS = [1, 2];
+export const ACCEPTED_PAYLOAD_VERSIONS = [1, 2, 3];
 /** A ping is a few dozen bytes; anything past this is not one. */
 export const MAX_BODY_BYTES = 1024;
 /** The dashboard's default window, and the widest it will compute. */
@@ -33,16 +34,21 @@ const TOKEN_RE = /^[a-z0-9_]{1,16}$/;
 const DISTRO_RE = /^[a-z0-9._-]{1,32}$/;
 // A version number as its own file writes it: `24.04`, `39`, `15.3.1`.
 const OS_VERSION_RE = /^[a-z0-9][a-z0-9._-]{0,15}$/;
+// A terminal's or an install method's name, from the client's own fixed list
+// (`telemetry::terminal_name`, `telemetry::install_method`). Only the shape is
+// checked, so a client that learns a new name needs no new collector.
+const NAME_RE = /^[a-z0-9][a-z0-9-]{0,23}$/;
+/** The largest sizes a ping may name, each a power of two. */
+const CPUS_MAX = 256;
+const MEMORY_GB_MAX = 1024;
+/** What the app can run inside, and the most of them one ping names. */
+const RUNS_IN_MAX = 4;
 const COUNTRY_RE = /^[A-Z]{2}$/;
 
 /**
- * Validate a decoded request body. `{ ok: true, ping }` carries exactly the
- * six stored fields — extra keys are dropped, so the table can never grow a
- * column by accident — else `{ ok: false, error }` with a one-line reason.
- *
- * `distro` and `os_version` are the optional two: a v1 client has never heard
- * of either, macOS and Windows have no distribution, and a rolling release
- * has no version. Absent is a blank column rather than a refusal.
+ * Validate a decoded ping. `{ ok: true, ping }` carries exactly the stored
+ * fields — extra keys are dropped, so the table can never grow a column by
+ * accident — else `{ ok: false, error }` with a one-line reason.
  */
 export function validatePing(body) {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
@@ -51,34 +57,88 @@ export function validatePing(body) {
   if (!ACCEPTED_PAYLOAD_VERSIONS.includes(body.v)) {
     return refuse(`v must be one of ${ACCEPTED_PAYLOAD_VERSIONS.join(', ')}`);
   }
-  const { id, version, os, arch, distro, os_version: osVersion } = body;
-  if (typeof id !== 'string' || !ID_RE.test(id)) {
+  if (typeof body.id !== 'string' || !ID_RE.test(body.id)) {
     return refuse('id must be 32 lowercase hex characters');
   }
+  const platform = readPlatform(body);
+  if (platform.error) return refuse(platform.error);
+  const machine = readMachine(body);
+  if (machine.error) return refuse(machine.error);
+  return { ok: true, ping: { id: body.id, ...platform.fields, ...machine.fields } };
+}
+
+const absent = (value) => value === undefined || value === null;
+
+/**
+ * What a v3 ping says about the machine, all of it optional: the terminal, how
+ * the app was installed, its cores and memory as round sizes, and whether it
+ * runs in WSL, a container or over SSH. An older client leaves every one of
+ * them blank.
+ *
+ * The sizes must be powers of two. The client rounds them, and refusing any
+ * other number here is what keeps that a promise: an exact size could single
+ * a machine out, so the table can't hold one.
+ */
+function readMachine(body) {
+  const { terminal, install, cpus, memory_gb: memory, runs_in: runsIn } = body;
+  for (const [field, value] of Object.entries({ terminal, install })) {
+    if (!absent(value) && (typeof value !== 'string' || !NAME_RE.test(value))) {
+      return { error: `${field} must be 1-24 characters of [a-z0-9-] opening on a letter or digit` };
+    }
+  }
+  for (const [field, value, max] of [['cpus', cpus, CPUS_MAX], ['memory_gb', memory, MEMORY_GB_MAX]]) {
+    if (!absent(value) && !(Number.isInteger(value) && value >= 1 && value <= max && Number.isInteger(Math.log2(value)))) {
+      return { error: `${field} must be a power of two up to ${max}` };
+    }
+  }
+  const inside = absent(runsIn) ? [] : runsIn;
+  if (!Array.isArray(inside) || inside.length > RUNS_IN_MAX
+    || !inside.every((name) => typeof name === 'string' && NAME_RE.test(name))) {
+    return { error: `runs_in must be a list of up to ${RUNS_IN_MAX} names` };
+  }
+  return {
+    fields: {
+      terminal: terminal ?? '',
+      install: install ?? '',
+      cpus: cpus ?? 0,
+      memory_gb: memory ?? 0,
+      runs_in: [...new Set(inside)].sort().join('+'),
+    },
+  };
+}
+
+/**
+ * The app version and the system it runs on, which a ping and an answer to an
+ * announcement both carry: `{ fields }`, or `{ error }` with the reason.
+ *
+ * `distro` and `os_version` are the optional two: a v1 client has never heard
+ * of either, macOS and Windows have no distribution, and a rolling release
+ * has no version. Absent is a blank column rather than a refusal.
+ */
+export function readPlatform(body) {
+  const { version, os, arch, distro, os_version: osVersion } = body;
   if (typeof version !== 'string' || !VERSION_RE.test(version)) {
-    return refuse('version must be 1-32 characters of [0-9A-Za-z.+-]');
+    return { error: 'version must be 1-32 characters of [0-9A-Za-z.+-]' };
   }
   if (typeof os !== 'string' || !TOKEN_RE.test(os)) {
-    return refuse('os must be 1-16 characters of [a-z0-9_]');
+    return { error: 'os must be 1-16 characters of [a-z0-9_]' };
   }
   if (typeof arch !== 'string' || !TOKEN_RE.test(arch)) {
-    return refuse('arch must be 1-16 characters of [a-z0-9_]');
+    return { error: 'arch must be 1-16 characters of [a-z0-9_]' };
   }
   // Absent and `null` both mean "did not say"; anything else present is
   // checked, because these columns are grouped on and one machine's junk
   // would be a row of its own for as long as the window holds it.
   const hasDistro = distro !== undefined && distro !== null;
   if (hasDistro && (typeof distro !== 'string' || !DISTRO_RE.test(distro))) {
-    return refuse('distro must be 1-32 characters of [a-z0-9._-]');
+    return { error: 'distro must be 1-32 characters of [a-z0-9._-]' };
   }
   const hasVersion = osVersion !== undefined && osVersion !== null;
   if (hasVersion && (typeof osVersion !== 'string' || !OS_VERSION_RE.test(osVersion))) {
-    return refuse('os_version must be 1-16 characters of [a-z0-9._-] opening on a letter or digit');
+    return { error: 'os_version must be 1-16 characters of [a-z0-9._-] opening on a letter or digit' };
   }
   return {
-    ok: true,
-    ping: {
-      id,
+    fields: {
       version,
       os,
       arch,

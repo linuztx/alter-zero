@@ -52,9 +52,27 @@ function peerNetwork(request) {
   return network;
 }
 
-/** All POST attempts consume budget before parsing; infrastructure failure closes the gate. */
-export async function limitPing(request, env, day = utcDay()) {
-  if (typeof env.PING_RATE_LIMITER?.limit !== 'function' ||
+/**
+ * Which binding holds each route's budget. Answers and sign-ins have their
+ * own, tighter one: a person sends a few, and someone guessing at a token or
+ * filling a poll sends many.
+ */
+const LIMITERS = {
+  ping: 'PING_RATE_LIMITER',
+  feed: 'PING_RATE_LIMITER',
+  answer: 'ANSWER_RATE_LIMITER',
+  signin: 'ANSWER_RATE_LIMITER',
+};
+
+/**
+ * Spend one attempt of `scope`'s budget for the network `request` came from:
+ * `allowed`, `limited`, or `unavailable`. Attempts are spent before a body is
+ * parsed, and an infrastructure failure closes the gate. The scope is part of
+ * the digest, so one network's pings and answers can't be tied together.
+ */
+export async function limitRequest(scope, request, env, day = utcDay()) {
+  const limiter = env[LIMITERS[scope]];
+  if (typeof limiter?.limit !== 'function' ||
       typeof env.RATE_LIMIT_SECRET !== 'string' || !SECRET_RE.test(env.RATE_LIMIT_SECRET)) {
     return 'unavailable';
   }
@@ -63,10 +81,10 @@ export async function limitPing(request, env, day = utcDay()) {
   try {
     const secret = Uint8Array.from(env.RATE_LIMIT_SECRET.match(/../g), (byte) => Number.parseInt(byte, 16));
     const key = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-    const message = encoder.encode(`alter-zero:ping:v1:${day}:${network}`);
+    const message = encoder.encode(`alter-zero:${scope}:v1:${day}:${network}`);
     const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, message));
     const opaque = [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-    const verdict = await env.PING_RATE_LIMITER.limit({ key: `ping:v1:${opaque}` });
+    const verdict = await limiter.limit({ key: `${scope}:v1:${opaque}` });
     if (verdict?.success === true) return 'allowed';
     if (verdict?.success === false) return 'limited';
   } catch {
@@ -74,4 +92,9 @@ export async function limitPing(request, env, day = utcDay()) {
     // input. Optional telemetry can safely lose a ping during an outage.
   }
   return 'unavailable';
+}
+
+/** The ping route's own budget. */
+export function limitPing(request, env, day) {
+  return limitRequest('ping', request, env, day);
 }
