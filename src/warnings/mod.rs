@@ -19,9 +19,9 @@ mod causes;
 
 pub use self::causes::{
     ConfigFile, FileFault, Loaded, NoModel, builtins_warning, checkpoints_warning, config_warning,
-    doc_budget_warning, hooks_warning, json_problem, load_warnings, mcp_config_warnings,
-    mcp_warnings, model_warning, plugin_warnings, project_hooks_warning, provider_warnings,
-    recording_warning, secrets_warning, trust_warning,
+    doc_budget_warning, hooks_warning, load_warnings, mcp_config_warnings, mcp_warnings,
+    model_warning, plugin_warnings, project_hooks_warning, provider_warnings, recording_warning,
+    restart_warning, secrets_warning, trust_warning,
 };
 
 /// How long news waits for the MCP servers still connecting, so that what a
@@ -146,16 +146,20 @@ impl Warning {
     }
 
     /// The whole of it on one line, for where there is no cell and no page:
-    /// a headless run's stderr.
+    /// a headless run's stderr. No control characters, which a terminal
+    /// would obey: a checkout names its folders as it likes.
     #[must_use]
     pub fn in_full(&self) -> String {
         format!("{}. {}", self.title, self.detail)
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect()
     }
 
     /// Whether both say the same thing is wrong. The detail may have moved
     /// on (a file has grown) without there being anything new to say.
     fn is_same(&self, other: &Self) -> bool {
-        self.title == other.title && self.tail == other.tail
+        self.title == other.title && self.tail == other.tail && self.fix == other.fix
     }
 }
 

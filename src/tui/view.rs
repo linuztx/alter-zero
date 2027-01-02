@@ -773,6 +773,7 @@ impl Session<'_> {
             // no part of `history` either, and the purge took it
             // (docs/screen/warnings.md). The banner then stands still, since
             // only rows right above the region can be repainted.
+            self.sync_live_warnings();
             let trouble = ui::warning_lines(&self.app.warnings().said(), screen.width);
             let bare = tail.is_empty() && self.app.banner_is_live() && trouble.is_empty();
             let banner = ui::header_lines(&self.app, screen.width);

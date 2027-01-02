@@ -8,17 +8,19 @@
 //! effect. The detail is whole sentences ending on what to do, and never
 //! promises more than happens: a file read once at startup says to restart.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use serde::de::IgnoredAny;
+use serde::de::DeserializeOwned;
 
 use super::{Fix, Severity, Warning};
 use crate::APP_NAME;
 use crate::checkpoint::CheckpointRefusal;
 use crate::frontmatter::FileError;
+use crate::llm::Settings;
 use crate::mcp::{McpAuthState, McpServerSnapshot, McpServerStatus};
+use crate::permission::PermissionsFile;
 use crate::project_doc::DocOverrun;
+use crate::settings::SettingsFile;
 use crate::ui::display_cwd;
 
 /// Why a file of the user's is no use.
@@ -137,43 +139,74 @@ pub fn trust_warning(path: &Path, home: Option<&Path>, fault: &FileFault) -> War
         home,
         fault,
         ", so nothing in it is trusted",
-        "The hooks and servers you trusted there stay off in this session.",
+        "The hooks and servers you trusted there are off unless you allow them again.",
     )
 }
 
-/// `secrets.json`, whose placeholders then reach a tool as they are.
-/// `/secrets` reads it again, so this one needs no restart.
+/// `secrets.json`, whose placeholders then reach a tool as they are — or,
+/// with `kept`, whose secrets the session had read before it broke and goes
+/// on with. `/secrets` reads it again, so this one needs no restart.
 #[must_use]
-pub fn secrets_warning(path: &Path, home: Option<&Path>, fault: &FileFault) -> Warning {
+pub fn secrets_warning(path: &Path, home: Option<&Path>, fault: &FileFault, kept: bool) -> Warning {
+    let (tail, cost) = if kept {
+        (
+            ", so the secrets read before it broke are in use",
+            "What has changed in it since isn't.",
+        )
+    } else {
+        (
+            ", so there are no secrets to fill in",
+            "A command that names a secret gets its placeholder instead.",
+        )
+    };
     Warning {
         detail: format!(
-            "{}: {}. A command that names a secret gets its placeholder instead. Fix the file, \
-             then open /secrets.",
+            "{}: {}. {cost} Fix the file, then open /secrets.",
             display_cwd(path, home),
             fault.reason()
         ),
-        ..file_warning(
-            path,
-            home,
-            fault,
-            ", so there are no secrets to fill in",
-            "",
-        )
+        ..file_warning(path, home, fault, tail, "")
     }
 }
 
-/// What is wrong with the text of a file of the app's own choices, each of
-/// which is one JSON object: every reader of one takes what it can't read for
-/// an empty file, and says nothing. A blank file is an empty one.
-#[must_use]
-pub fn json_problem(text: &str) -> Option<String> {
-    if text.trim().is_empty() {
-        return None;
+impl ConfigFile {
+    /// What is wrong with the file's `text`, as its own reader has it: one
+    /// wrong value is enough for it to take the whole file for an empty one,
+    /// and it says nothing. A blank file is an empty one.
+    #[must_use]
+    pub fn problem(self, text: &str) -> Option<String> {
+        if text.trim().is_empty() {
+            return None;
+        }
+        match self {
+            Self::Selection => json_problem::<Settings>(text),
+            Self::Settings => json_problem::<SettingsFile>(text),
+            Self::Permissions => json_problem::<PermissionsFile>(text),
+        }
     }
-    // Its structure alone: nothing of it is kept.
-    serde_json::from_str::<BTreeMap<String, IgnoredAny>>(text)
+}
+
+/// Why `text` isn't a `T`.
+fn json_problem<T: DeserializeOwned>(text: &str) -> Option<String> {
+    serde_json::from_str::<T>(text)
         .err()
         .map(|error| error.to_string())
+}
+
+/// A startup file that was no use and has been put right since: it is read
+/// at a launch alone, so this session goes on without it.
+#[must_use]
+pub fn restart_warning(path: &Path, home: Option<&Path>) -> Warning {
+    Warning {
+        severity: Severity::Attention,
+        title: format!("{} is fixed, but not in use yet", file_name(path)),
+        tail: String::new(),
+        detail: format!(
+            "{} is read only when {APP_NAME} starts. Restart it to use the file.",
+            display_cwd(path, home)
+        ),
+        fix: Fix::Read,
+    }
 }
 
 /// A file of the app's own choices, read as its defaults — and written over
@@ -281,7 +314,7 @@ fn failed_warning(server: &McpServerSnapshot, reason: &str) -> Warning {
         severity: Severity::Broken,
         title,
         detail: format!(
-            "{}. {}. Fix that, then reconnect it from /mcp.",
+            "{}. {}. Fix that, then reconnect it.",
             sentence(&short),
             tools_off(server)
         ),
@@ -312,7 +345,7 @@ fn unlisted_warning(server: &McpServerSnapshot) -> Option<Warning> {
         severity: Severity::Attention,
         title: format!("{} couldn't list its {what}", server.name),
         detail: format!(
-            "{}. It is connected and its tools work. Reconnect it from /mcp to ask again.",
+            "{}. It is connected and its tools work. Reconnect it to ask again.",
             sentence(&reason)
         ),
         tail: format!(": {reason}"),
@@ -333,8 +366,9 @@ pub fn mcp_config_warnings(issues: &[String], home: Option<&Path>) -> Vec<Warnin
 /// What a read of `providers.toml` did about a problem, as its reader ends
 /// the row on it. It turns on what the session had by then, so the same
 /// problem ends otherwise at a launch and when `/login` reads the file again.
-const PROVIDER_FATES: [&str; 4] = [
+const PROVIDER_FATES: [&str; 5] = [
     " — skipped",
+    " — kept the built-in",
     " — kept the one in use",
     " — using the built-in providers",
     " — keeping the providers already loaded",
@@ -347,8 +381,8 @@ pub fn provider_warnings(issues: &[String], home: Option<&Path>) -> Vec<Warning>
     let mut warnings = file_problems(
         issues,
         home,
-        "What is wrong in it is left out of /login and /model. Fix the file, then open \
-         /login or /model to read it again.",
+        "What is wrong in it isn't used. Fix the file, then open /login or /model to read it \
+         again.",
     );
     // The detail keeps it. The row is what tells one problem from another
     // (`Warnings::set`), so it can't change with who read the file.
@@ -375,7 +409,7 @@ fn file_problems(issues: &[String], home: Option<&Path>, rest: &str) -> Vec<Warn
             None => files.push((file, vec![problem])),
         }
     }
-    files
+    let warnings = files
         .into_iter()
         .map(|(file, problems)| {
             let path = expanded(file, home);
@@ -397,14 +431,34 @@ fn file_problems(issues: &[String], home: Option<&Path>, rest: &str) -> Vec<Warn
                 fix: copy(&path),
             }
         })
-        .collect()
+        .collect();
+    told_apart(warnings, home)
+}
+
+/// Two files of one name say which folder each is in: the same words twice
+/// would leave the user to find out.
+fn told_apart(mut warnings: Vec<Warning>, home: Option<&Path>) -> Vec<Warning> {
+    let titles: Vec<String> = warnings.iter().map(|one| one.title.clone()).collect();
+    for warning in &mut warnings {
+        let twice = titles
+            .iter()
+            .filter(|title| **title == warning.title)
+            .count()
+            > 1;
+        if let (true, Fix::Copy(path)) = (twice, &warning.fix)
+            && let Some(folder) = Path::new(path).parent()
+        {
+            warning.title = format!("{} ({})", warning.title, display_cwd(folder, home));
+        }
+    }
+    warnings
 }
 
 /// The skills or agent types whose file was refused. Both are looked for
 /// again each turn.
 #[must_use]
 pub fn load_warnings(what: Loaded, errors: &[FileError], home: Option<&Path>) -> Vec<Warning> {
-    errors
+    let warnings = errors
         .iter()
         .map(|error| {
             let (noun, named_for) = match what {
@@ -427,7 +481,8 @@ pub fn load_warnings(what: Loaded, errors: &[FileError], home: Option<&Path>) ->
                 fix: copy(&error.path),
             }
         })
-        .collect()
+        .collect();
+    told_apart(warnings, home)
 }
 
 /// The skills and agent types the app ships that this launch couldn't write

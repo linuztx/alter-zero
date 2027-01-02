@@ -67,14 +67,8 @@ fn config_files() -> [(ConfigFile, Area, Option<std::path::PathBuf>); 3] {
 pub(crate) fn config_faults() -> Vec<(ConfigFile, FileFault)> {
     config_files()
         .into_iter()
-        .filter_map(|(file, _, path)| Some((file, config_fault(&path?)?)))
+        .filter_map(|(file, _, path)| Some((file, config::config_fault(file, &path?)?)))
         .collect()
-}
-
-fn config_fault(path: &Path) -> Option<FileFault> {
-    config::file_fault(path, |text| {
-        warnings::json_problem(text).map_or(Ok(()), Err)
-    })
 }
 
 impl Session<'_> {
@@ -146,28 +140,53 @@ impl Session<'_> {
     }
 
     /// Look again at what can be put right from outside while the session
-    /// runs: the app's own files that were broken, and the project's guides.
-    /// As a turn starts, and as the `/warnings` page opens.
+    /// runs: the files that were no use at the launch, and the project's
+    /// guides. As a turn starts, and as the `/warnings` page opens.
     pub(crate) fn recheck_warnings(&mut self) {
         let home = host::home_dir();
+        let home = home.as_deref();
         for (file, area, path) in config_files() {
-            // Only what was wrong: a file that broke since is one the app
-            // read whole at startup.
-            if !self.is_warned(area) {
-                continue;
-            }
-            let fault = path.as_deref().and_then(|path| {
-                let fault = config_fault(path)?;
-                Some(warnings::config_warning(
-                    file,
-                    path,
-                    home.as_deref(),
-                    &fault,
-                ))
+            self.recheck_file(area, path.as_deref(), |path| {
+                let fault = config::config_fault(file, path)?;
+                Some(warnings::config_warning(file, path, home, &fault))
             });
-            self.report(area, fault.into_iter().collect());
         }
+        self.recheck_file(Area::Hooks, config::user_hooks_path().as_deref(), |path| {
+            let (_, fault) = config::load_hooks(Some(path));
+            Some(warnings::hooks_warning(path, home, &fault?))
+        });
+        self.recheck_file(Area::Trust, config::trust_json_path().as_deref(), |path| {
+            let (_, fault) = config::load_trust_file(Some(path));
+            Some(warnings::trust_warning(path, home, &fault?))
+        });
+        let project = self
+            .trust
+            .project_hooks_fault()
+            .map(|(path, _)| path.to_path_buf());
+        self.recheck_file(Area::ProjectHooks, project.as_deref(), |path| {
+            let (_, fault) = config::load_hooks(Some(path));
+            Some(warnings::project_hooks_warning(path, home, &fault?))
+        });
         self.sync_doc_budget();
+    }
+
+    /// Look again at a file only a launch reads, if it was no use then — one
+    /// that broke since was read whole. Put right, it still takes a restart;
+    /// gone, it leaves nothing to put right.
+    fn recheck_file(
+        &mut self,
+        area: Area,
+        path: Option<&Path>,
+        broken: impl FnOnce(&Path) -> Option<Warning>,
+    ) {
+        if !self.is_warned(area) {
+            return;
+        }
+        let home = host::home_dir();
+        let now = path.filter(|path| path.exists()).map(|path| {
+            broken(path).unwrap_or_else(|| warnings::restart_warning(path, home.as_deref()))
+        });
+        self.report(area, now.into_iter().collect());
     }
 
     /// `/warnings`: the page is open already, over what was known. Look
@@ -177,6 +196,7 @@ impl Session<'_> {
         self.recheck_warnings();
         self.rescan_skills();
         self.rescan_agents();
+        self.rescan_mcp();
         if self.is_warned(Area::Secrets) {
             // What is still wrong with it is on the page that is open.
             let _ = self.reload_secrets();
@@ -262,13 +282,20 @@ impl Session<'_> {
     /// Whether `secrets.json` can be used, as the disk has it now.
     pub(crate) fn sync_secrets_warning(&mut self) {
         let home = host::home_dir();
+        // One that broke under the session leaves it what it had read.
+        let kept = !self.secrets.is_empty();
         let fault = config::secrets_json_path().and_then(|path| {
             let fault = config::file_fault(&path, |text| {
                 alter_zero::secrets::parse_secrets_file(text)
                     .map(drop)
                     .map_err(|error| error.to_string())
             })?;
-            Some(warnings::secrets_warning(&path, home.as_deref(), &fault))
+            Some(warnings::secrets_warning(
+                &path,
+                home.as_deref(),
+                &fault,
+                kept,
+            ))
         });
         self.report(Area::Secrets, fault.into_iter().collect());
     }
@@ -297,10 +324,17 @@ impl Session<'_> {
         }
     }
 
-    /// The loop bottom's share: what is wrong with the conversation's own
-    /// file and with the model, each known here and cheap to ask, then the
+    /// The loop bottom's share: what is known here and cheap to ask, then the
     /// cell for whatever is new.
     pub(crate) fn sync_warnings(&mut self) {
+        self.sync_live_warnings();
+        self.flush_warnings();
+    }
+
+    /// What is wrong with the conversation's own file and with the model, and
+    /// the app's own files it has written over since. A screen laid out
+    /// afresh asks first too: it shows what is *still* wrong.
+    pub(crate) fn sync_live_warnings(&mut self) {
         // Nothing to say and nothing to take back, nearly always.
         if self.recorder.failure().is_some() || self.is_warned(Area::Recording) {
             let home = host::home_dir();
@@ -316,7 +350,20 @@ impl Session<'_> {
                 .map(|(provider, model, why)| warnings::model_warning(provider, model, &why));
             self.report(Area::Model, model.into_iter().collect());
         }
-        self.flush_warnings();
+        if self.models.take_wrote_over() {
+            self.report(Area::Selection, Vec::new());
+        }
+        if self.permissions.take_wrote_over() {
+            self.report(Area::Permissions, Vec::new());
+        }
+    }
+
+    /// Save what a failed write left out before the conversation is let go —
+    /// a quit, `/archive` — whatever the wait between tries: there is no
+    /// later.
+    pub(crate) fn save_before_leaving(&mut self) {
+        self.recorder.retry_now();
+        self.sync_rollout();
     }
 
     /// Commit the cell for what has gone wrong since the last one. Chrome,

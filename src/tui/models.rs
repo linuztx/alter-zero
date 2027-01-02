@@ -237,6 +237,9 @@ pub(crate) struct ModelSession {
     /// The provider and model this launch was to run and couldn't, until the
     /// session runs on a model at all ([`Self::no_model`]).
     unmet: Option<(String, String)>,
+    /// A choice made here wrote over a `config.json` that was no use
+    /// ([`take_wrote_over`](Self::take_wrote_over)).
+    wrote_over: bool,
     /// The shared attachment set every rebuild must re-attach (see the module
     /// doc). Cheap `Arc` clones of the loop's own registries.
     registry: BackgroundRegistry,
@@ -720,6 +723,7 @@ impl ModelSession {
             backend,
             real_backend,
             unmet,
+            wrote_over: false,
             registry: registry.clone(),
             agents: agents.clone(),
             steer: steer.clone(),
@@ -794,6 +798,12 @@ impl ModelSession {
             NoModel::Key(self.key_env(provider))
         };
         Some((provider, model, why))
+    }
+
+    /// Whether a choice has written over a `config.json` that was no use since
+    /// the last time this was asked (`docs/screen/warnings.md`).
+    pub(crate) fn take_wrote_over(&mut self) -> bool {
+        std::mem::take(&mut self.wrote_over)
     }
 
     /// The model id the footer shows (`docs/screen/footer.md`).
@@ -1520,7 +1530,8 @@ impl ModelSession {
             .with_speed(SpeedSettings::recorded(true, self.active_speed.as_ref()));
         // This directory's choice from now on — and the last one made
         // anywhere, which is what the next new directory starts with.
-        config::save_selection(self.settings_path.as_deref(), &self.project, &selection);
+        self.wrote_over |=
+            config::save_selection(self.settings_path.as_deref(), &self.project, &selection);
         // …and this session's own, which its rollout records
         // (docs/sessions/session-model.md).
         self.session_selection = Some(selection);

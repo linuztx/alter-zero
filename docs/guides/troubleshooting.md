@@ -20,8 +20,8 @@ once in the conversation and counts it in the footer until it's fixed:
 composer and **Enter** on the `⚠ 2 warnings` in the footer. The highlighted one
 says what it costs you and how to fix it, and **Enter** opens the page that
 fixes it, or copies the path of the file to edit. A warning goes away by itself
-once its cause is fixed. A few files are read only when Alter Zero starts, and
-their warnings say to restart.
+once its cause is fixed. A few files are read only when Alter Zero starts: once
+one of them is fixed, its warning says to restart, and stays until you do.
 
 ## Installing and updating
 

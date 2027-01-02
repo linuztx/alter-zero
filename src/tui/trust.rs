@@ -19,7 +19,7 @@ use alter_zero::app::{
 use alter_zero::trust::{
     self, HookIdentity, HookTrust, ServerChange, ServerReview, ServerTrust, TrustFile,
 };
-use alter_zero::warnings::FileFault;
+use alter_zero::warnings::{Area, FileFault};
 use alter_zero::{hooks, mcp};
 
 use super::Session;
@@ -639,6 +639,18 @@ impl Session<'_> {
         let open = self.app.config_review.is_some();
         if open {
             self.models.hold_session_start();
+            // What was trusted is asked about again where trust.json is no
+            // use. Its cell waits for the answers, so a toast says why now
+            // (docs/screen/warnings.md).
+            let why = self
+                .app
+                .warnings()
+                .of(Area::Trust)
+                .first()
+                .map(|one| one.line());
+            if let Some(why) = why {
+                self.toast(why, ToastKind::Error);
+            }
         }
         open
     }

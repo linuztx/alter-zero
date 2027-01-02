@@ -21,6 +21,7 @@ use alter_zero::images::{self, DEFAULT_FONT_SIZE, ImagePolicy};
 use alter_zero::project_doc;
 use alter_zero::settings::{SettingAvailability, SettingKey};
 use alter_zero::skills::SkillError;
+use alter_zero::warnings::Area;
 
 use super::{Session, config, host};
 
@@ -429,13 +430,17 @@ impl Session<'_> {
         // user's choice, not a directory's.
         // A row that went unavailable under the cycle is not written, like
         // any unavailable row (`docs/config/settings.md`).
-        if !refused && !matches!(key, SettingKey::Telemetry | SettingKey::Tips) {
-            config::save_setting(
+        if !refused
+            && !matches!(key, SettingKey::Telemetry | SettingKey::Tips)
+            && config::save_setting(
                 self.settings_path.as_deref(),
                 &self.started_in.display().to_string(),
                 key,
                 &settings,
-            );
+            )
+        {
+            // The broken file is gone under this one (docs/screen/warnings.md).
+            self.report(Area::Settings, Vec::new());
         }
         // What the row shows now, or, for one that went unavailable under the
         // change, what changing it again would say.

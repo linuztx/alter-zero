@@ -19,9 +19,10 @@
 //! - **A failure stops nothing, and is not the end of it.** Recording must
 //!   never kill the TUI, so a failed write is kept as why
 //!   ([`SessionRecorder::failure`]), which the session says in a warning
-//!   (`docs/screen/warnings.md`), and the write that next works writes the
-//!   conversation whole. It is tried again as soon as there is more to
-//!   record, and with nothing more once [`RETRY_AFTER`] has passed.
+//!   (`docs/screen/warnings.md`). An append lands whole or not at all: what
+//!   it couldn't write stays to be written, with the next item, once
+//!   [`RETRY_AFTER`] has passed, or at once where the conversation is about
+//!   to be let go ([`SessionRecorder::retry_now`]).
 //! - **One writer per conversation.** The recorder holds the conversation's
 //!   lock with its file (`docs/sessions/session-lock.md`): from before a new
 //!   file is created, or as a resume hands it over, until `/clear`, another
@@ -65,8 +66,7 @@ use super::session_lock::{self, SessionLock};
 const ROLLOUT_WRITE_BUFFER: usize = 64 * 1024;
 
 /// How long a write that failed waits for another try while nothing new has
-/// come to record: the loop asks after every event, and every try writes the
-/// conversation whole.
+/// come to record: the loop asks after every event.
 const RETRY_AFTER: Duration = Duration::from_secs(10);
 
 /// The last write, which failed.
@@ -76,7 +76,26 @@ struct Failure {
     /// The history it was to record, by its length and generation: while
     /// that stands still, the next try waits.
     history: (usize, u64),
-    at: Instant,
+    /// When the next try is due; `None` for now.
+    due: Option<Instant>,
+    /// The file is not what was last recorded in it, so only writing it
+    /// whole puts it right: a rewrite failed, or the file is gone.
+    whole: bool,
+}
+
+/// How far the file had got before an append, which puts it all back when it
+/// fails: what it was to write is still to be written.
+struct Marks {
+    recorded: usize,
+    repair_newline: bool,
+    written: Option<ModelSelection>,
+    usage_written: usize,
+    checkpoints_written: usize,
+    tasks_written: usize,
+    shells_pending: usize,
+    goal_pending: bool,
+    title_written: Option<String>,
+    title_reach: u64,
 }
 
 /// Records the conversation to a rollout file as it happens — codex's
@@ -220,6 +239,9 @@ pub(crate) struct SessionRecorder {
     /// Why the last write failed ([`failure`](Self::failure)); `None` while
     /// the file is whole.
     failed: Option<Failure>,
+    /// Where the conversation's file goes, once it has been tried: a create
+    /// that failed is tried again at the same place.
+    reserved: Option<PathBuf>,
 }
 
 impl SessionRecorder {
@@ -263,6 +285,7 @@ impl SessionRecorder {
             forked_from: None,
             opened_through: None,
             failed: None,
+            reserved: None,
         }
     }
 
@@ -273,12 +296,34 @@ impl SessionRecorder {
         self.root.as_deref().zip(reason)
     }
 
-    /// Keep what a write came to: why it failed, or that the file is whole.
-    fn settle(&mut self, written: std::io::Result<()>) {
-        self.failed = written.err().map(|error| Failure {
+    /// How long until a write that failed is worth another try; nothing while
+    /// the file is whole. The loop is woken for it, since a file nobody is
+    /// typing at is saved no less.
+    pub(crate) fn retry_in(&self) -> Option<Duration> {
+        let failed = self.failed.as_ref()?;
+        let now = Instant::now();
+        Some(
+            failed
+                .due
+                .map_or(Duration::ZERO, |due| due.saturating_duration_since(now)),
+        )
+    }
+
+    /// The next [`sync`](Self::sync) tries again whatever the wait: the
+    /// conversation is about to be let go, and there is no later.
+    pub(crate) fn retry_now(&mut self) {
+        if let Some(failed) = &mut self.failed {
+            failed.due = None;
+        }
+    }
+
+    /// Keep why a write of `history` failed.
+    fn fail(&mut self, error: &std::io::Error, history: (usize, u64), whole: bool) {
+        self.failed = Some(Failure {
             reason: error.to_string(),
-            history: (self.recorded, self.generation),
-            at: Instant::now(),
+            history,
+            due: Some(Instant::now() + RETRY_AFTER),
+            whole,
         });
     }
 
@@ -472,21 +517,19 @@ impl SessionRecorder {
         if self.read_only.is_some() {
             return;
         }
-        // The last write failed, so what the file has is anyone's guess: the
-        // whole conversation goes to it, or to the one that couldn't be
-        // created.
+        // The last write failed: another try at the same thing waits its
+        // turn, and one of the whole file waits whatever has come since, for
+        // that takes as long as the conversation is.
         if let Some(failed) = &self.failed {
-            if failed.history == (history.len(), generation) && failed.at.elapsed() < RETRY_AFTER {
+            let waiting = self.retry_in().is_some_and(|wait| !wait.is_zero());
+            if waiting && (failed.whole || failed.history == (history.len(), generation)) {
                 return;
             }
-            self.generation = generation;
-            if self.active.is_some() {
+            if failed.whole && self.active.is_some() {
+                self.generation = generation;
                 self.rewrite(history);
-            } else {
-                self.recorded = history.len();
-                self.append(history);
+                return;
             }
-            return;
         }
         // A non-append mutation happened (a backtrack, an interrupt-undo, a
         // blocked prompt's pop-and-notice, a `/clear`): re-serialize the
@@ -528,6 +571,8 @@ impl SessionRecorder {
             && !self.title_pending()
             && !self.goal_pending
         {
+            // …so nothing a failed write left out either: it was taken back.
+            self.failed = None;
             return;
         }
         // A checkpoint with no file yet (the startup/`/clear` pristine snapshot)
@@ -537,13 +582,15 @@ impl SessionRecorder {
         // pending checkpoint with a file that already exists does flush now.
         // A selection alone is held the same way: the create writes it.
         if !items_grew && self.active.is_none() {
+            self.failed = None;
             return;
         }
-        let fresh = &history[self.recorded..];
-        // Advance the watermark whether or not the write lands: one that
-        // failed is followed by the whole history, not by what came after.
-        self.recorded = history.len();
-        self.append(fresh);
+        self.append(&history[self.recorded..]);
+        // The file went away under it: it is written again, and its folder
+        // made, now rather than after the wait.
+        if self.failed.as_ref().is_some_and(|failed| failed.whole) {
+            self.rewrite(history);
+        }
     }
 
     /// [`sync`](Self::sync) for a write no use of the conversation brought
@@ -603,6 +650,7 @@ impl SessionRecorder {
         self.opened_through = None;
         // …nor has any write of it failed.
         self.failed = None;
+        self.reserved = None;
         // …and has an id of its own from this moment, so the
         // `SessionStart(clear)` that announces it already names the id its
         // file will carry (docs/extensions/hooks.md).
@@ -653,6 +701,13 @@ impl SessionRecorder {
     pub(crate) fn archive(&mut self) -> Result<PathBuf, String> {
         if self.read_only.is_some() {
             return Err("Can't archive: this conversation is open in another app".to_string());
+        }
+        // Put away now, it would be put away short, and its screen cleared.
+        if let Some(failed) = &self.failed {
+            return Err(format!(
+                "Can't archive: this conversation isn't being saved: {}",
+                failed.reason
+            ));
         }
         let (Some(root), Some((path, _))) = (self.root.as_deref(), self.active.as_mut()) else {
             return Err("Can't archive: this conversation was never saved".to_string());
@@ -732,6 +787,7 @@ impl SessionRecorder {
         self.lock = lock;
         self.read_only = None;
         self.failed = None;
+        self.reserved = None;
         self.recorded = recorded;
         self.repair_newline = torn;
         self.checkpoints_written = checkpoints.len();
@@ -765,17 +821,17 @@ impl SessionRecorder {
         }
     }
 
-    /// Append `items` as rollout lines, materializing the file (date dirs +
-    /// meta line) on the first-ever append.
+    /// Append `items`, the next of the history, as rollout lines, with
+    /// everything else there is to write — materializing the file (date dirs
+    /// and meta line) on the first-ever append. All of it lands or none does:
+    /// what a failed append was to write is still to be written.
     fn append(&mut self, items: &[HistoryItem]) {
-        let written = self.try_append(items);
-        self.settle(written);
-    }
-
-    /// [`append`](Self::append), and whether it landed.
-    fn try_append(&mut self, items: &[HistoryItem]) -> std::io::Result<()> {
+        let history = (self.recorded + items.len(), self.generation);
         if self.active.is_none() {
-            self.active = self.create_session()?;
+            match self.create_session() {
+                Ok(created) => self.active = created,
+                Err(error) => return self.fail(&error, history, false),
+            }
             self.publish_conversation();
             // The create wrote the meta line and the model line together;
             // the title ends this first write, below.
@@ -783,10 +839,56 @@ impl SessionRecorder {
                 self.written = self.recorded_selection().cloned();
             }
         }
-        let Some((path, _)) = self.active.as_ref() else {
-            return Ok(()); // recording disabled
+        let Some((path, _)) = self.active.clone() else {
+            // Recording is disabled: what there is counts as recorded.
+            self.recorded += items.len();
+            return;
         };
-        let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
+        let marks = self.marks();
+        self.recorded += items.len();
+        let text = self.appended(items);
+        match append_or_undo(&path, |file| file.write_all(&text)) {
+            Ok(()) => self.failed = None,
+            Err(AppendError { error, undone }) => {
+                self.reset(marks);
+                self.fail(&error, history, !undone);
+            }
+        }
+    }
+
+    /// How far the file has got.
+    fn marks(&self) -> Marks {
+        Marks {
+            recorded: self.recorded,
+            repair_newline: self.repair_newline,
+            written: self.written.clone(),
+            usage_written: self.usage_written,
+            checkpoints_written: self.checkpoints_written,
+            tasks_written: self.tasks_written,
+            shells_pending: self.shells_pending,
+            goal_pending: self.goal_pending,
+            title_written: self.title_written.clone(),
+            title_reach: self.title_reach,
+        }
+    }
+
+    /// Back to where the file had got.
+    fn reset(&mut self, marks: Marks) {
+        self.recorded = marks.recorded;
+        self.repair_newline = marks.repair_newline;
+        self.written = marks.written;
+        self.usage_written = marks.usage_written;
+        self.checkpoints_written = marks.checkpoints_written;
+        self.tasks_written = marks.tasks_written;
+        self.shells_pending = marks.shells_pending;
+        self.goal_pending = marks.goal_pending;
+        self.title_written = marks.title_written;
+        self.title_reach = marks.title_reach;
+    }
+
+    /// An append's text: `items`, which `recorded` already counts, and every
+    /// other record the file has yet to get, each counted as written.
+    fn appended(&mut self, items: &[HistoryItem]) -> Vec<u8> {
         let stamp = utc_stamp();
         // One buffer, written with one `write_all`, the lines serialized
         // straight into it — never built as a string of their own first and
@@ -841,7 +943,7 @@ impl SessionRecorder {
         // same one again, when this write would leave it out of the
         // listing's reach (docs/screen/thread-title.md).
         self.end_with_title(&mut text, &stamp);
-        file.write_all(&text)
+        text
     }
 
     /// End an append's `text` with the title when it is due: when it
@@ -874,14 +976,18 @@ impl SessionRecorder {
         let Some(root) = self.root.as_ref() else {
             return Ok(None);
         };
-        let now = chrono::Local::now();
         let id = self.next_id.clone();
-        let rel = session::rollout_rel_path(
-            (now.year(), now.month(), now.day()),
-            (now.hour(), now.minute(), now.second()),
-            &id,
-        );
-        let path = root.join(rel);
+        // One try after another goes to the same place, or each would leave
+        // a lock file of its own.
+        let path = self.reserved.clone().unwrap_or_else(|| {
+            let now = chrono::Local::now();
+            root.join(session::rollout_rel_path(
+                (now.year(), now.month(), now.day()),
+                (now.hour(), now.minute(), now.second()),
+                &id,
+            ))
+        });
+        self.reserved = Some(path.clone());
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
@@ -889,7 +995,7 @@ impl SessionRecorder {
         // picker can take the conversation between its creation and its first
         // message. A fresh id is never held elsewhere — but were one, writing
         // would truncate the other process's file, so nothing is written.
-        self.lock = session_lock::acquire(&path)
+        let lock = session_lock::acquire(&path)
             .map_err(|_| std::io::Error::other("another app is writing it"))?;
         let meta = SessionMeta {
             id,
@@ -917,7 +1023,13 @@ impl SessionRecorder {
             head.push_str(&session::model_line(selection, &meta.timestamp));
             head.push('\n');
         }
-        std::fs::write(&path, head)?;
+        if let Err(error) = std::fs::write(&path, head) {
+            // A full disk makes the file and then has no room for a word of
+            // it: an empty one would be listed by nothing and left for good.
+            let _ = std::fs::remove_file(&path);
+            return Err(error);
+        }
+        self.lock = lock;
         Ok(Some((path, meta)))
     }
 
@@ -945,6 +1057,7 @@ impl SessionRecorder {
         generation: u64,
         own: impl FnMut(&Path) -> Option<PathBuf>,
     ) {
+        self.retry_now();
         self.sync(history, generation);
         self.part_pictures(history, own);
         let original = self.session_id().map(str::to_string);
@@ -1064,6 +1177,7 @@ impl SessionRecorder {
         // whole file used to be built in memory first — twice, a string of
         // the items copied into the string of the file (docs/performance/memory.md). The
         // same bytes `fs::write` wrote, put in the file's place once whole.
+        self.remake_folder(&path);
         let written = write_rollout(&path, |out| {
             write_line(out, &session::meta_line(&meta, &meta.timestamp))?;
             if let Some(selection) = &selection {
@@ -1093,8 +1207,58 @@ impl SessionRecorder {
         self.goal_pending = false;
         self.title_reach = title_line.map_or(0, |line| line.len() as u64 + 1);
         self.title_written.clone_from(&self.title);
-        self.settle(written);
+        match written {
+            Ok(()) => self.failed = None,
+            Err(error) => self.fail(&error, (len, self.generation), true),
+        }
     }
+
+    /// Make the folder of the conversation's file again where it went away
+    /// under the session, and hold the conversation again, whose lock went
+    /// with it. One that can't be made fails the write that follows.
+    fn remake_folder(&mut self, path: &Path) {
+        let Some(folder) = path.parent().filter(|folder| !folder.exists()) else {
+            return;
+        };
+        if std::fs::create_dir_all(folder).is_ok() {
+            self.lock = session_lock::acquire(path).ok().flatten();
+        }
+    }
+}
+
+/// An append that failed.
+#[derive(Debug)]
+struct AppendError {
+    error: std::io::Error,
+    /// Whether the file is as it was: what it wrote of itself is taken back.
+    undone: bool,
+}
+
+/// Append to the file at `path` what `write` writes, all of it or nothing.
+fn append_or_undo(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> Result<(), AppendError> {
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .map_err(|error| AppendError {
+            // Nothing was written, and nothing is there to have been.
+            undone: error.kind() != std::io::ErrorKind::NotFound,
+            error,
+        })?;
+    let before = file.metadata().map(|meta| meta.len());
+    write(&mut file).map_err(|error| AppendError {
+        undone: before
+            .and_then(|len| {
+                // Opened again to write: a handle that only appends can't cut
+                // a file short on Windows.
+                let file = std::fs::OpenOptions::new().write(true).open(path)?;
+                file.set_len(len)
+            })
+            .is_ok(),
+        error,
+    })
 }
 
 /// Write `line` and its newline to `out`.
@@ -1275,6 +1439,231 @@ mod tests {
         recorder.sync(&history, 0);
         assert_eq!(recorder.failure(), None);
         assert_eq!(said(&path), 5);
+    }
+
+    /// How many items the rollout at `path` holds.
+    fn said(path: &Path) -> usize {
+        let text = std::fs::read_to_string(path).expect("read");
+        let (_, items) = session::parse_session(&text).expect("a session file");
+        items.len()
+    }
+
+    /// Put a directory where `path` is, keeping the file aside: every write
+    /// to it fails until [`unblock`].
+    fn block(path: &Path) -> PathBuf {
+        let aside = path.with_extension("aside");
+        std::fs::rename(path, &aside).expect("aside");
+        std::fs::create_dir(path).expect("a directory in its place");
+        aside
+    }
+
+    fn unblock(path: &Path, aside: &Path) {
+        std::fs::remove_dir(path).expect("out of the way");
+        std::fs::rename(aside, path).expect("back");
+    }
+
+    /// A full disk lets the folder and the lock file be made and refuses the
+    /// rest. Each try of one conversation is the same one: same reason, same
+    /// place, nothing left behind, and never its own lock in its way.
+    #[test]
+    fn a_create_that_fails_is_tried_again_at_the_same_place() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let path = dir.path().join("rollout-2026-12-06T10-00-00-id-1.jsonl");
+        std::fs::create_dir(&path).expect("a directory in the way");
+        recorder.reserved = Some(path.clone());
+        let mut history = vec![message("one")];
+        recorder.sync(&history, 0);
+        let why = recorder.failure().expect("it failed").1.to_string();
+        history.push(message("two"));
+        recorder.sync(&history, 0);
+        assert_eq!(recorder.failure().map(|(_, why)| why), Some(why.as_str()));
+        assert!(!held(&path), "nothing is held that was never made");
+
+        std::fs::remove_dir(&path).expect("out of the way");
+        history.push(message("three"));
+        recorder.sync(&history, 0);
+        assert_eq!(recorder.failure(), None);
+        assert_eq!(
+            rollouts(dir.path()),
+            std::slice::from_ref(&path),
+            "one file, its own"
+        );
+        assert_eq!(said(&path), 3);
+        assert!(held(&path));
+    }
+
+    /// `/dev/full` is a disk with no room left.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_full_disk_leaves_no_empty_file_behind() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let path = dir.path().join("rollout-2026-12-06T10-00-00-id-1.jsonl");
+        std::os::unix::fs::symlink("/dev/full", &path).expect("a full disk");
+        recorder.reserved = Some(path.clone());
+        recorder.sync(&[message("one")], 0);
+        assert!(
+            recorder
+                .failure()
+                .is_some_and(|(_, why)| why.contains("No space")),
+            "{:?}",
+            recorder.failure()
+        );
+        assert!(rollouts(dir.path()).is_empty());
+    }
+
+    /// The file a goal's opening hook is given must not stand for what a
+    /// failed write left unsaved.
+    #[test]
+    fn a_goal_that_makes_the_file_leaves_nothing_said_before_it_out() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("sessions");
+        std::fs::write(&root, "in the way").expect("a file");
+        let mut recorder = recorder(&root);
+        let mut history = vec![message("one"), message("two")];
+        recorder.sync(&history, 0);
+        assert!(recorder.failure().is_some());
+        std::fs::remove_file(&root).expect("out of the way");
+        recorder.prepare_goal_submission();
+        history.push(message("the goal"));
+        recorder.sync(&history, 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        assert_eq!(said(&path), 3);
+    }
+
+    /// What can't be appended stays to be appended: making up for it needs
+    /// room for what is missing, not for a second copy of the conversation,
+    /// and lines a newer build wrote stay where they are.
+    #[test]
+    fn what_a_failed_append_missed_is_appended_once_it_can_be() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let mut history = vec![message("one")];
+        recorder.sync(&history, 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        let mut text = std::fs::read_to_string(&path).expect("read");
+        text.push_str("{\"type\":\"from_a_newer_build\"}\n");
+        std::fs::write(&path, text).expect("write");
+
+        recorder.set_title(Some("A title"));
+        let aside = block(&path);
+        history.push(message("two"));
+        recorder.sync(&history, 0);
+        history.push(message("three"));
+        recorder.sync(&history, 0);
+        assert!(recorder.failure().is_some());
+        unblock(&path, &aside);
+        history.push(message("four"));
+        recorder.sync(&history, 0);
+        assert_eq!(recorder.failure(), None);
+        assert_eq!(said(&path), 4);
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(
+            text.contains("from_a_newer_build"),
+            "appended, not rewritten"
+        );
+        assert!(text.contains("A title"), "with all that was to go with it");
+    }
+
+    /// Half a line would be glued to the next one.
+    #[test]
+    fn an_append_cut_off_half_way_is_taken_back() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("rollout-x.jsonl");
+        std::fs::write(&path, "whole\n").expect("write");
+        let half = append_or_undo(&path, |file| {
+            file.write_all(b"ha")?;
+            Err(std::io::Error::other("no room"))
+        });
+        let half = half.expect_err("failed");
+        assert_eq!(half.error.to_string(), "no room");
+        assert!(half.undone);
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "whole\n");
+        append_or_undo(&path, |file| file.write_all(b"next\n")).expect("room again");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read"),
+            "whole\nnext\n"
+        );
+    }
+
+    /// The last chance to save doesn't wait out the time between tries.
+    #[test]
+    fn a_retry_asked_for_does_not_wait() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let mut history = vec![message("one")];
+        recorder.sync(&history, 0);
+        assert_eq!(recorder.retry_in(), None);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        let aside = block(&path);
+        history.push(message("two"));
+        recorder.sync(&history, 0);
+        let wait = recorder.retry_in().expect("a try is due");
+        assert!(wait <= RETRY_AFTER && wait > Duration::ZERO, "{wait:?}");
+
+        // Put away now, it would be put away short.
+        let why = recorder.archive().expect_err("not all of it is saved");
+        assert!(why.starts_with("Can't archive: "), "{why}");
+
+        unblock(&path, &aside);
+        recorder.sync(&history, 0);
+        assert!(recorder.failure().is_some(), "it waits by itself");
+        recorder.retry_now();
+        recorder.sync(&history, 0);
+        assert_eq!(recorder.failure(), None);
+        assert_eq!(said(&path), 2);
+    }
+
+    /// A fork is a last chance too: the original is let go.
+    #[test]
+    fn a_fork_saves_the_original_whole_first() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let mut history = vec![message("one")];
+        recorder.sync(&history, 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        let aside = block(&path);
+        history.push(message("two"));
+        recorder.sync(&history, 0);
+        unblock(&path, &aside);
+        recorder.fork(&history, 0, |_| None);
+        assert_eq!(said(&path), 2, "the original");
+        assert_eq!(said(recorder.active_path().expect("the copy")), 2);
+    }
+
+    /// The sessions folder deleted under the app is made again, and the
+    /// conversation with it, held as before.
+    #[test]
+    fn a_conversation_whose_folder_went_is_written_again_whole() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("sessions");
+        let mut recorder = recorder(&root);
+        let mut history = vec![message("one")];
+        recorder.sync(&history, 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        std::fs::remove_dir_all(&root).expect("gone");
+        history.push(message("two"));
+        recorder.sync(&history, 0);
+        assert_eq!(recorder.failure(), None);
+        assert_eq!(said(&path), 2);
+        assert!(held(&path), "its lock went with the folder");
+    }
+
+    /// A first message taken back leaves nothing to save.
+    #[test]
+    fn nothing_is_unsaved_once_what_was_is_taken_back() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("sessions");
+        std::fs::write(&root, "in the way").expect("a file");
+        let mut recorder = recorder(&root);
+        recorder.sync(&[message("one")], 0);
+        assert!(recorder.failure().is_some());
+        recorder.sync(&[], 1);
+        assert_eq!(recorder.failure(), None);
+        std::fs::remove_file(&root).expect("out of the way");
+        recorder.sync(&[], 1);
+        assert_eq!(recorder.active_path(), None, "and makes no file");
     }
 
     /// A conversation is held from its first record, before anything could

@@ -263,8 +263,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   while its user is away (`docs/slash-commands/recap.md`). The listing and
   `--continue` go by the mtime, and a conversation left open must not pass for
   the one worked in since.
-- Recording failures are ignored (`let _ =`) — the TUI must not die because
-  a disk filled; codex logs and carries on similarly.
+- A recording failure never stops the app, and never leaves a hole: the append
+  is taken back and made up for by a later one, and a warning says the
+  conversation isn't being saved until one lands (`docs/screen/warnings.md`
+  *A conversation that isn't saved*).
 - On resume, the recorder **adopts** the loaded file (path, its parsed meta,
   `recorded = items.len()`, its newest `model` record) and appends from there
   — same-file accumulation, codex's `Resume{path}` mode. The session's

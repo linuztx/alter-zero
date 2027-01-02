@@ -34,6 +34,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 use ratatui::crossterm::event::EventStream;
 use ratatui::text::Line;
@@ -1329,7 +1330,7 @@ impl<'t> Session<'t> {
         }
         // The quit arms break before the loop-bottom sync — catch the last
         // change, and what the sweep of the shells below will end.
-        self.sync_rollout();
+        self.save_before_leaving();
         self.record_stopped_shells();
         // …and let the conversation go, its last record written: another
         // alter-zero's R takes it now, not after the hooks and teardown below
@@ -1447,8 +1448,6 @@ impl<'t> Session<'t> {
         // …and the built-in card a bare `--resume` held behind its picker
         // (docs/extensions/builtin-updates.md).
         self.flush_builtin_offers();
-        // …and the cell for what has stopped working (docs/screen/warnings.md).
-        self.sync_warnings();
         // Release any permission request dropped without an answer (Esc,
         // `/clear`): the tool thread parked on it would otherwise wait for a
         // decision that is never coming — a cancelled turn's reaps itself, but a
@@ -1471,6 +1470,15 @@ impl<'t> Session<'t> {
         // cost no I/O. The conversation's title (docs/screen/thread-title.md)
         // and goal (docs/slash-commands/goal.md) ride along.
         self.sync_rollout();
+        // One that couldn't be written is tried again though nobody touches a
+        // key. Never in a hurry: an opening hook holds the sync, due or not.
+        if let Some(wait) = self.recorder.retry_in() {
+            self.frame
+                .schedule_frame_in(wait.max(Duration::from_secs(1)));
+        }
+        // …and the cell for what has stopped working, that file included
+        // (docs/screen/warnings.md).
+        self.sync_warnings();
         // Tell the herdr pane what the session is doing now (docs/cli/herdr.md) —
         // after the recorder sync, so a conversation's first message reports
         // the session id its file was just created under. A compare when

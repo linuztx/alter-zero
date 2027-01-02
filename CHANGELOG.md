@@ -37,7 +37,8 @@ release heading when a version is cut.
 
 - **A full disk no longer leaves a hole in a saved conversation.** What was said
   while a conversation couldn't be written was missing from it for good. You are
-  told now, and the whole of it is saved as soon as writing works again.
+  told now, and what is missing is saved as soon as writing works again, whether or
+  not you are typing. `/archive` refuses a conversation that isn't all saved.
 
 - **A resumed conversation keeps its speed.** A `/fast` switch was left out of
   what a conversation remembers, so `--continue` and `/resume` went back to the

@@ -42,17 +42,22 @@ impl App {
         if self.warnings.is_empty() {
             self.warnings_focus = false;
         }
-        if let Some(page) = &mut self.warnings_page {
+        if let Some(page) = self.warnings_page.as_mut().filter(|_| changed) {
             let open = self.warnings.open();
-            let kept = lit.and_then(|lit| open.iter().position(|one| one.title == lit.title));
+            // Two can go by one title, never with one fix.
+            let kept = lit.and_then(|lit| {
+                open.iter()
+                    .position(|one| one.title == lit.title && one.fix == lit.fix)
+            });
             page.selected = kept.unwrap_or(page.selected.min(open.len().saturating_sub(1)));
         }
         changed
     }
 
     /// Whether the conversation can take a warning cell now: it is on screen
-    /// and not in the middle of a sentence, a review isn't asking what may
-    /// run, and no page that lists the same trouble is open.
+    /// and not in the middle of a sentence, nor between a `!` command and
+    /// its output, a review isn't asking what may run, and no page that
+    /// lists the same trouble is open.
     #[must_use]
     pub fn warnings_can_be_said(&self) -> bool {
         let listed =
@@ -60,9 +65,11 @@ impl App {
         let mid_sentence = self
             .streaming_text()
             .is_some_and(|text| !text.trim().is_empty());
+        let shell_runs = self.status.as_ref().is_some_and(|status| status.shell);
         !self.view.is_overlay()
             && self.agent_view.is_none()
             && self.config_review.is_none()
+            && !shell_runs
             && !listed
             && !mid_sentence
     }

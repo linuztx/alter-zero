@@ -254,7 +254,7 @@ fn every_startup_file_says_what_it_costs() {
             config(ConfigFile::Selection, "config.json").line(),
             config(ConfigFile::Settings, "settings.json").line(),
             config(ConfigFile::Permissions, "permissions.json").line(),
-            secrets_warning(&at("secrets.json"), home(), &fault).line(),
+            secrets_warning(&at("secrets.json"), home(), &fault, false).line(),
             project_hooks_warning(
                 Path::new("/work/app/.alter-zero/hooks.json"),
                 home(),
@@ -469,6 +469,7 @@ fn what_a_read_fell_back_to_is_no_part_of_the_problem() {
     open.say();
     for fate in [
         "keeping the providers already loaded",
+        "kept the built-in",
         "skipped",
         "kept the one in use",
     ] {
@@ -695,7 +696,9 @@ fn every_warning_is_punctuated_alike() {
         hooks_warning(path, home(), &fault),
         project_hooks_warning(path, home(), &fault),
         trust_warning(path, home(), &fault),
-        secrets_warning(path, home(), &fault),
+        secrets_warning(path, home(), &fault, false),
+        secrets_warning(path, home(), &fault, true),
+        restart_warning(path, home()),
         config_warning(ConfigFile::Selection, path, home(), &fault),
         config_warning(ConfigFile::Settings, path, home(), &fault),
         config_warning(ConfigFile::Permissions, path, home(), &fault),
@@ -738,16 +741,125 @@ fn a_model_whose_provider_works_by_now_is_one_to_choose() {
 }
 
 #[test]
-fn the_apps_own_files_are_each_one_json_object() {
-    for fine in ["", " \n", "{}", r#"{"projects": {"/a": {"x": [1, null]}}}"#] {
-        assert_eq!(json_problem(fine), None, "{fine:?}");
+fn the_apps_own_files_are_judged_as_their_readers_judge_them() {
+    let all = [
+        ConfigFile::Selection,
+        ConfigFile::Settings,
+        ConfigFile::Permissions,
+    ];
+    for file in all {
+        for fine in ["", " \n", "{}", r#"{"projects": {}}"#, r#"{"new": [1]}"#] {
+            assert_eq!(file.problem(fine), None, "{file:?} {fine:?}");
+        }
+        for broken in ["{", r#"{"projects": {},}"#, "null", "{} x", "a: 1"] {
+            assert!(file.problem(broken).is_some(), "{file:?} {broken:?}");
+        }
+        // One wrong value costs all of it, and a write then keeps none.
+        assert!(
+            file.problem(r#"{"projects": {"/a": 5}}"#).is_some(),
+            "{file:?}"
+        );
     }
-    for broken in ["{", r#"{"a": 1,}"#, "[]", "null", "{} x", "a: 1"] {
-        assert!(json_problem(broken).is_some(), "{broken:?}");
-    }
+    assert!(
+        ConfigFile::Settings
+            .problem(r#"{"error_retry": "five"}"#)
+            .is_some_and(|why| why.contains("five")),
+        "and it is named"
+    );
     assert_eq!(
-        json_problem("{\n  \"a\": 1\n  \"b\": 2\n}").as_deref(),
+        ConfigFile::Settings
+            .problem("{\n  \"projects\": {}\n  \"b\": 2\n}")
+            .as_deref(),
         Some("expected `,` or `}` at line 3 column 3")
+    );
+}
+
+#[test]
+fn a_file_put_right_says_it_takes_a_restart() {
+    let warning = restart_warning(Path::new("/home/u/.alter-zero/settings.json"), home());
+    assert_eq!(warning.line(), "settings.json is fixed, but not in use yet");
+    assert_eq!(
+        warning.detail,
+        "~/.alter-zero/settings.json is read only when Alter Zero starts. Restart it to use the \
+         file."
+    );
+    assert_eq!(warning.severity, Severity::Attention);
+    assert_eq!(warning.fix, Fix::Read);
+}
+
+#[test]
+fn secrets_read_before_the_file_broke_are_still_in_use() {
+    let path = Path::new("/home/u/.alter-zero/secrets.json");
+    let kept = secrets_warning(path, home(), &malformed("EOF"), true);
+    assert_eq!(
+        kept.line(),
+        "secrets.json doesn't parse, so the secrets read before it broke are in use"
+    );
+    assert!(!kept.detail.contains("placeholder"), "{}", kept.detail);
+    assert!(kept.detail.contains("open /secrets"), "{}", kept.detail);
+}
+
+#[test]
+fn two_files_of_one_name_are_told_apart() {
+    let configs = mcp_config_warnings(
+        &[
+            "~/.alter-zero/mcp.json: `a`: no command".to_string(),
+            "/work/app/.alter-zero/mcp.json: `b`: no url".to_string(),
+        ],
+        home(),
+    );
+    assert_eq!(
+        lines(&configs),
+        [
+            "mcp.json has a problem (~/.alter-zero): `a`: no command",
+            "mcp.json has a problem (/work/app/.alter-zero): `b`: no url",
+        ]
+    );
+    let error = |path: &str| FileError {
+        path: path.into(),
+        message: "no name".into(),
+    };
+    let skills = load_warnings(
+        Loaded::Skill,
+        &[
+            error("/home/u/.alter-zero/skills/release/SKILL.md"),
+            error("/work/app/.alter-zero/skills/release/SKILL.md"),
+            error("/work/app/.alter-zero/skills/review/SKILL.md"),
+        ],
+        home(),
+    );
+    assert_eq!(
+        titles(&skills),
+        [
+            "Skill release isn't loaded (~/.alter-zero/skills/release)",
+            "Skill release isn't loaded (/work/app/.alter-zero/skills/release)",
+            "Skill review isn't loaded",
+        ]
+    );
+}
+
+#[test]
+fn the_same_words_about_two_files_are_two_warnings() {
+    let about = |path: &str| Warning {
+        fix: Fix::Copy(path.into()),
+        ..warning(Severity::Attention, "Skill release isn't loaded")
+    };
+    let mut open = Warnings::default();
+    open.set(Area::Skills, vec![about("/a")]);
+    open.say();
+    open.set(Area::Skills, vec![about("/a"), about("/b")]);
+    assert_eq!(open.say(), [about("/b")]);
+}
+
+#[test]
+fn a_command_a_warning_ends_on_is_not_named_twice() {
+    let failed = mcp_warnings(
+        &[server("b", true, McpServerStatus::Failed("exited".into()))],
+        &[],
+    );
+    assert_eq!(
+        failed[0].detail,
+        "Exited. Its tools are off. Fix that, then reconnect it."
     );
 }
 
@@ -772,5 +884,15 @@ fn a_warning_in_full_is_its_title_and_its_detail() {
     assert_eq!(
         warning.in_full(),
         "hooks.json doesn't parse. ~/hooks.json: eof."
+    );
+    // A folder in a checkout can be named anything, and a terminal obeys it.
+    let named = Warning {
+        title: "Skill \u{1b}[2Jx\u{7} isn't loaded".into(),
+        ..warning
+    };
+    assert!(
+        named.in_full().starts_with("Skill [2Jx isn't loaded. "),
+        "{:?}",
+        named.in_full()
     );
 }

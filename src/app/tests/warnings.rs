@@ -241,6 +241,34 @@ fn the_highlight_stays_on_its_warning_as_others_come_and_go() {
 }
 
 #[test]
+fn the_highlight_moves_past_two_warnings_of_one_title() {
+    let mut app = App::new();
+    let twins = || {
+        vec![
+            warning("release", Fix::Copy("/a".into())),
+            warning("release", Fix::Copy("/b".into())),
+            warning("review", Fix::Copy("/c".into())),
+        ]
+    };
+    app.set_warnings(Area::Skills, twins());
+    app.open_warnings_page();
+    for expected in [1, 2, 0, 1] {
+        app.on_key(key(KeyCode::Down));
+        // The loop reports what it knows as often as it turns, and a turn's
+        // rescan finds the same again.
+        app.set_warnings(Area::Model, Vec::new());
+        app.set_warnings(Area::Skills, twins());
+        assert_eq!(selected(&app), expected);
+    }
+    // One ahead of them arrives: still the second of the two.
+    app.set_warnings(Area::Hooks, vec![warning("hooks", Fix::Read)]);
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::CopyWarningPath("/b".into())
+    );
+}
+
+#[test]
 fn opening_the_page_puts_away_what_shared_the_composer() {
     let mut app = app_with(vec![Fix::Read]);
     app.shortcuts_open = true;
@@ -298,6 +326,16 @@ fn a_cell_waits_for_the_conversation_and_for_the_end_of_a_sentence() {
     app.on_key(ctrl('o'));
     assert!(!app.warnings_can_be_said(), "the transcript is over it");
     app.on_key(ctrl('o'));
+    assert!(app.warnings_can_be_said());
+}
+
+#[test]
+fn a_cell_never_parts_a_shell_command_from_its_output() {
+    let mut app = app_with(vec![Fix::Read]);
+    app.begin_shell("sleep 3; echo one");
+    assert!(!app.warnings_can_be_said());
+    app.finish_stream();
+    app.end_turn(3);
     assert!(app.warnings_can_be_said());
 }
 

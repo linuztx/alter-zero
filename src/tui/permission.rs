@@ -34,6 +34,7 @@
 //! asks, every tool runs unasked, and the footer shows no mode (a mode with
 //! nothing asking would be a lie).
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use alter_zero::app::{App, ToastKind};
@@ -61,6 +62,9 @@ pub(crate) struct PermissionStore {
     /// The request whose prompt was last marked shown — so each prompt is
     /// marked once, as it opens.
     shown: Option<String>,
+    /// A save of this session's wrote over a `permissions.json` that was no
+    /// use ([`take_wrote_over`](Self::take_wrote_over)).
+    wrote_over: Cell<bool>,
 }
 
 /// The mode a session starts in: the run's seed, `--permission-mode` before
@@ -86,6 +90,7 @@ impl PermissionStore {
             path: config::permissions_file_path(),
             project: cwd.display().to_string(),
             shown: None,
+            wrote_over: Cell::new(false),
         };
         if let Some(gate) = store.gate.as_ref() {
             let saved = config::load_permissions(store.path.as_deref());
@@ -137,19 +142,27 @@ impl PermissionStore {
                 PermissionKind::Write | PermissionKind::Edit => self.save_mode(gate.mode()),
                 // A rule saves the allowlist alone, never the live mode,
                 // which may be the run's seed.
-                PermissionKind::Bash | PermissionKind::Mcp => config::save_permission_commands(
-                    self.path.as_deref(),
-                    &self.project,
-                    &gate.rules(),
-                ),
-                PermissionKind::PowerShell => config::save_permission_powershell_script(
-                    self.path.as_deref(),
-                    &self.project,
-                    &request.target,
-                ),
+                PermissionKind::Bash | PermissionKind::Mcp => {
+                    self.saved(config::save_permission_commands(
+                        self.path.as_deref(),
+                        &self.project,
+                        &gate.rules(),
+                    ))
+                }
+                PermissionKind::PowerShell => {
+                    self.saved(config::save_permission_powershell_script(
+                        self.path.as_deref(),
+                        &self.project,
+                        &request.target,
+                    ))
+                }
                 PermissionKind::Skill => {
                     if let Some(skill) = &request.skill {
-                        config::save_permission_skill(self.path.as_deref(), &self.project, skill);
+                        self.saved(config::save_permission_skill(
+                            self.path.as_deref(),
+                            &self.project,
+                            skill,
+                        ));
                     }
                 }
                 // Neither a session's approval nor one read's is a rule —
@@ -226,7 +239,24 @@ impl PermissionStore {
     /// entry's allowlist stands — read-modify-write and best-effort, like
     /// every write at this boundary.
     fn save_mode(&self, mode: PermissionMode) {
-        config::save_permission_mode(self.path.as_deref(), &self.project, mode);
+        self.saved(config::save_permission_mode(
+            self.path.as_deref(),
+            &self.project,
+            mode,
+        ));
+    }
+
+    /// Keep that a save wrote over a file that was no use.
+    fn saved(&self, wrote_over: bool) {
+        if wrote_over {
+            self.wrote_over.set(true);
+        }
+    }
+
+    /// Whether a save has written over a `permissions.json` that was no use
+    /// since the last time this was asked (`docs/screen/warnings.md`).
+    pub(crate) fn take_wrote_over(&self) -> bool {
+        self.wrote_over.take()
     }
 }
 

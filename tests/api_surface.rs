@@ -473,7 +473,6 @@ use alter_zero::warnings::{
     doc_budget_warning,
     gather_for,
     hooks_warning,
-    json_problem,
     load_warnings,
     mcp_config_warnings,
     mcp_warnings,
@@ -482,6 +481,7 @@ use alter_zero::warnings::{
     project_hooks_warning,
     provider_warnings,
     recording_warning,
+    restart_warning,
     secrets_warning,
     trust_warning,
 };

@@ -1077,12 +1077,24 @@ struct SecretRecord {
 /// invalid name, a too-short value or a name already seen is skipped.
 ///
 /// # Errors
-/// The parse error's message, for text that is not the file's JSON.
+/// What is wrong with text that is not the file's JSON, and where, never
+/// quoting it: what it holds is what must not be shown.
 pub fn parse_secrets_file(text: &str) -> Result<SecretStore, String> {
     if text.trim().is_empty() {
         return Ok(SecretStore::new());
     }
-    let file: SecretsFileFormat = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let file: SecretsFileFormat = serde_json::from_str(text).map_err(|error| {
+        // A syntax error names what it expected; one about a value quotes it.
+        if error.is_data() {
+            format!(
+                "not a list of secrets as /secrets writes it, at line {} column {}",
+                error.line(),
+                error.column()
+            )
+        } else {
+            error.to_string()
+        }
+    })?;
     let mut store = SecretStore::new();
     for record in file.secrets {
         if validate_name(&record.name).is_err()
@@ -2151,6 +2163,23 @@ mod tests {
         assert_eq!(parse_secrets_file(""), Ok(SecretStore::new()));
         assert_eq!(parse_secrets_file(" \n"), Ok(SecretStore::new()));
         assert!(parse_secrets_file("{not json").is_err());
+    }
+
+    /// The error goes to the screen and to a headless run's stderr, and a
+    /// value the file holds must go to neither.
+    #[test]
+    fn a_secrets_file_of_another_shape_is_refused_without_quoting_it() {
+        for text in [
+            "{\n  \"secrets\": [\"OPENAI=sk-live-1234\"]\n}",
+            r#"{"secrets": "sk-live-1234"}"#,
+            r#"{"secrets": [{"name": "A", "value": {"sk-live-1234": 1}}]}"#,
+            r#"["sk-live-1234"]"#,
+            r#""sk-live-1234""#,
+        ] {
+            let why = parse_secrets_file(text).expect_err("another shape");
+            assert!(!why.contains("sk-live"), "{why}");
+            assert!(why.contains("line "), "it says where: {why}");
+        }
     }
 
     #[test]
